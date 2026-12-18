@@ -5,6 +5,7 @@ import { Notice } from "./memory";
 
 export const voiceLanguages = ["auto", "en", "bn", "hi"] as const;
 export type VoiceLanguage = (typeof voiceLanguages)[number];
+const bengaliModel = "ggml-bengaliai-whisper-medium-q5_0.bin";
 
 // whisper-cli accepts WAV on stdin. Pad the edges so the last word has a tail.
 export function wav(pcm: Buffer) {
@@ -52,11 +53,13 @@ export function parseTranscript(output: string) {
     uncertain: confidence < 0.57 || tokens.some((t) => t.p < 0.08),
   };
 }
-export function transcribe(
+export async function transcribe(
   base64: string,
   language: VoiceLanguage = "auto",
 ): Promise<ReturnType<typeof parseTranscript>> {
   const root = join(__dirname, "../whisper");
+  const bn = join(root, bengaliModel);
+  const hasBengali = existsSync(bn);
   const model = join(
     root,
     language === "en" && existsSync(join(root, "ggml-small.en-q5_1.bin"))
@@ -64,6 +67,32 @@ export function transcribe(
       : "ggml-small-q5_1.bin",
   );
   const input = wav(Buffer.from(base64, "base64"));
+  async function transcribeBengali() {
+    const result = parseTranscript(await whisper(root, bn, "bn", input, true));
+    return {
+      ...result,
+      uncertain: result.uncertain || !/\p{Script=Bengali}/u.test(result.text),
+    };
+  }
+  if (language === "bn" && hasBengali) return transcribeBengali();
+  const output = await whisper(root, model, language, input, language === "auto");
+  const detected = JSON.parse(output).result?.language;
+  if (
+    language === "auto" &&
+    hasBengali &&
+    (detected === "bn" || detected === "as")
+  )
+    return transcribeBengali();
+  return parseTranscript(output);
+}
+
+function whisper(
+  root: string,
+  model: string,
+  language: VoiceLanguage,
+  input: Buffer,
+  noTimestamps = false,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const proc = spawn(
       join(root, "Release/whisper-cli.exe"),
@@ -77,6 +106,7 @@ export function transcribe(
         "-",
         "-np",
         "-ng",
+        ...(noTimestamps ? ["-nt"] : []),
         "-t",
         "5",
         "-bs",
@@ -101,11 +131,7 @@ export function transcribe(
     proc.stdin.on("error", fail);
     proc.on("close", (code) => {
       if (code !== 0) return fail();
-      try {
-        resolve(parseTranscript(output));
-      } catch (e) {
-        reject(e);
-      }
+      resolve(output);
     });
     proc.stdin.end(input);
   });

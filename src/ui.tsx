@@ -9,7 +9,6 @@ import {
   X,
   Square,
   ChevronLeft,
-  Bell,
 } from "lucide-react";
 import type { Request, Card } from "./assistant";
 import type { Job } from "./runtime";
@@ -26,9 +25,12 @@ type QuickEvent = {
   reminder?: string;
   ack?: { id: string; rev: number };
 };
+type TimedAlert = { jobs: Job[]; chime: boolean };
+type AlertAction = "delivered" | "done" | "snoozed" | "dismissed";
 type State = {
   quick: number;
   voiceLanguage: VoiceLanguage;
+  hindiScript: "latin" | "native";
   spoken: boolean;
   chime: boolean;
   jobs: Job[];
@@ -45,6 +47,14 @@ declare global {
       measure: (width: number, height: number, top: number) => void;
       shown: (id: string, rev: number) => void;
       quick: (f: (q: QuickEvent) => void) => void;
+      hidden: (f: () => void) => void;
+      alert: (f: (value: TimedAlert) => void) => void;
+      alertSize: (height: number) => void;
+      alertAction: (
+        id: string,
+        rev: number,
+        action: AlertAction,
+      ) => Promise<{ job?: Job; error?: string }>;
       review: (f: (r: { text: string; card?: Card }) => void) => void;
       send: (r: Request) => Promise<any>;
       listen: (f: (p: string) => void) => void;
@@ -73,6 +83,7 @@ function App() {
     panel = useRef<HTMLElement>(null);
   const [quick, setQuick] = useState(0),
     [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto"),
+    [hindiScript, setHindiScript] = useState<State["hindiScript"]>("latin"),
     [sound, setSound] = useState(true),
     [spoken, setSpoken] = useState(false);
   const playChime = () =>
@@ -88,11 +99,11 @@ function App() {
   async function open(p: string) {
     setError("");
     const s = await reload();
-    if (p === "alarm") return;
     if (p === "settings") {
       key(s.shortcut);
       setQuick(s.quick);
       setVoiceLanguage(s.voiceLanguage);
+      setHindiScript(s.hindiScript);
       setSpoken(s.spoken);
       setSound(s.chime);
       toggle(s.enabled);
@@ -115,6 +126,10 @@ function App() {
       setError("");
       setPage("home");
     });
+    window.peep.hidden(() => {
+      setCard((current) => (current?.choices ? current : undefined));
+      setError("");
+    });
     window.peep.listen((p) => void open(p));
     void reload();
     const observer = new ResizeObserver(() =>
@@ -126,41 +141,6 @@ function App() {
     };
     return () => observer.disconnect();
   }, []);
-  const alarms =
-    state?.jobs.filter((j) => j.time && j.status === "showing") ?? [];
-  const [visible, setVisible] = useState<Job[]>([]);
-  useEffect(() => {
-    if (!alarms.length) return;
-    setVisible((old) => [
-      ...old.filter((v) => !alarms.some((a) => a.id === v.id)),
-      ...alarms,
-    ]);
-  }, [state]);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      requestAnimationFrame(async () => {
-        if (document.hidden) return;
-        for (const j of visible.filter((v) => v.status === "showing")) {
-          const s = await send({
-            op: "job",
-            id: j.id,
-            rev: j.rev,
-            action: "delivered",
-          });
-          if (!s.error) {
-            if (s.chime) playChime();
-            setState(s);
-            setVisible((v) =>
-              v.map((x) =>
-                x.id === j.id ? s.jobs.find((y: Job) => y.id === j.id) : x,
-              ),
-            );
-          }
-        }
-      }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [visible]);
   useEffect(() => {
     if (!card?.alerts?.length) return;
     const ack = () => {
@@ -176,21 +156,14 @@ function App() {
     };
   }, [card, page]);
   useEffect(() => {
-    if (
-      !card?.auto ||
-      card.alerts?.length ||
-      text ||
-      visible.length ||
-      page !== "home" ||
-      busy
-    )
+    if (!card?.auto || card.alerts?.length || text || page !== "home" || busy)
       return;
     const timer = setTimeout(() => {
       setCard(undefined);
       void hide();
     }, 4500);
     return () => clearTimeout(timer);
-  }, [card, text, visible, page, busy]);
+  }, [card, text, page, busy]);
   async function act(r: Request) {
     setBusy(true);
     setError("");
@@ -214,7 +187,7 @@ function App() {
             setEdit(undefined);
             if (!card?.choices) setCard(undefined);
           }
-        } else setVisible((v) => v.filter((x) => x.id !== r.id));
+        }
         return;
       }
       panel.current?.querySelector("section")?.scrollTo(0, 0);
@@ -284,18 +257,6 @@ function App() {
         </nav>
       </header>
       <section aria-live="polite">
-        {visible.map((j) => (
-          <article key={j.id}>
-            <b>
-              <Bell /> {j.time!.text}
-            </b>
-            <small>
-              {Date.now() - j.time!.due > 5000 ? "Missed alert · " : ""}
-              {date(j.time!.due)}
-            </small>
-            {jobButtons(j)}
-          </article>
-        ))}
         {error && <p className="error">{error}</p>}
         {page !== "home" && (
           <h2>
@@ -438,6 +399,20 @@ function App() {
               </select>
             </label>
             <label>
+              Hindi replies
+              <select
+                value={hindiScript}
+                onChange={(e) =>
+                  setHindiScript(
+                    e.target.value === "native" ? "native" : "latin",
+                  )
+                }
+              >
+                <option value="latin">Hinglish · Latin letters</option>
+                <option value="native">हिन्दी · Devanagari</option>
+              </select>
+            </label>
+            <label>
               <input
                 type="checkbox"
                 checked={spoken}
@@ -486,6 +461,7 @@ function App() {
                   enabled,
                   quick,
                   voiceLanguage,
+                  hindiScript,
                   spoken,
                   chime: sound,
                 })
@@ -585,7 +561,13 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  location.hash === "#quick" ? <Quick /> : <App />,
+  location.hash === "#quick" ? (
+    <Quick />
+  ) : location.hash === "#alert" ? (
+    <TimedReminder />
+  ) : (
+    <App />
+  ),
 );
 
 function Quick() {
@@ -660,5 +642,124 @@ function Quick() {
         </div>
       )}
     </div>
+  );
+}
+
+function TimedReminder() {
+  const [alerts, setAlerts] = useState<TimedAlert>({ jobs: [], chime: false });
+  const popup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    window.peep.alert(setAlerts);
+    const element = popup.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() =>
+      window.peep.alertSize(element.offsetHeight),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="reminder-stack">
+      <div ref={popup} className="reminder-stack-inner">
+        {alerts.jobs.map((job) => (
+          <ReminderCard key={job.id} job={job} ring={alerts.chime} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ReminderCard({ job, ring }: { job: Job; ring: boolean }) {
+  const [delivered, setDelivered] = useState<Job>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const current = delivered && delivered.rev > job.rev ? delivered : job;
+  useEffect(() => {
+    if (current.status !== "showing") return;
+    // Confirm delivery only after the notification has painted.
+    let frame = 0,
+      painted = 0,
+      acknowledging = false;
+    function acknowledge() {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(painted);
+      frame = requestAnimationFrame(() => {
+        painted = requestAnimationFrame(async () => {
+          if (acknowledging) return;
+          if (document.hidden) return;
+          acknowledging = true;
+          const result = await window.peep.alertAction(
+            current.id,
+            current.rev,
+            "delivered",
+          );
+          if (!result.job) {
+            acknowledging = false;
+            if (result.error) setError(result.error);
+            return;
+          }
+          setDelivered(result.job);
+          if (ring) void chime().catch(() => {});
+        });
+      });
+    }
+    acknowledge();
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => {
+      document.removeEventListener("visibilitychange", acknowledge);
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(painted);
+    };
+  }, [current.id, current.rev, current.status, ring]);
+  async function respond(action: AlertAction) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await window.peep.alertAction(
+        current.id,
+        current.rev,
+        action,
+      );
+      if (result.error) setError(result.error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <aside
+      className="reminder-popup"
+      role="alertdialog"
+      aria-label="Peep reminder"
+    >
+      <div className="reminder-popup-heading">
+        <span className="pet" aria-hidden="true">
+          <i />
+          <i />
+        </span>
+        <strong>Reminder</strong>
+      </div>
+      <p className="reminder-popup-text">{job.time!.text}</p>
+      {error && <p role="status">{error}</p>}
+      <div className="reminder-popup-actions">
+        <button
+          disabled={busy || current.status !== "delivered"}
+          onClick={() => respond("done")}
+        >
+          Done
+        </button>
+        <button
+          disabled={busy || current.status !== "delivered"}
+          onClick={() => respond("snoozed")}
+        >
+          Snooze 5 min
+        </button>
+        <button
+          disabled={busy || current.status !== "delivered"}
+          onClick={() => respond("dismissed")}
+        >
+          Dismiss
+        </button>
+      </div>
+    </aside>
   );
 }

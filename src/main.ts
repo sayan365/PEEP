@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { config } from "dotenv";
 import { Assistant, request } from "./assistant";
-import { Queue } from "./runtime";
+import { Queue, type Job } from "./runtime";
 import { Notice, fact } from "./memory";
 import { setupQuick, chord } from "./quick";
 import { transcribe } from "./whisper";
@@ -37,6 +37,7 @@ if (testing) {
   config({ quiet: true, path });
 }
 let win: BrowserWindow,
+  alertWindow: BrowserWindow,
   tray: Tray,
   queue: Queue,
   bot: Assistant,
@@ -44,6 +45,7 @@ let win: BrowserWindow,
 let locked = false,
   warning = "",
   refreshing = false;
+const currentAlerts = new Set<string>();
 function speech() {
   if (voice) throw new Notice("Already listening.");
   return new Promise<string>((resolve, reject) => {
@@ -77,7 +79,7 @@ function speech() {
     });
   });
 }
-function show(page = "home", passive = false) {
+function show(page = "home") {
   if (locked) return;
   const { workArea: w } = screen.getDisplayNearestPoint(
     screen.getCursorScreenPoint(),
@@ -86,23 +88,51 @@ function show(page = "home", passive = false) {
     Math.round(w.x + (w.width - win.getBounds().width) / 2),
     w.y + 12,
   );
-  if (passive) win.showInactive();
-  else {
-    win.show();
-    win.focus();
-  }
+  win.show();
+  win.focus();
   win.webContents.send("open", page);
 }
 function hide() {
   voice?.kill();
   win.hide();
+  win.webContents.send("composer-hidden");
 }
-function tick() {
+function showAlerts(jobs: Job[]) {
+  const { workArea } = screen.getDisplayNearestPoint(
+    screen.getCursorScreenPoint(),
+  );
+  alertWindow.setPosition(
+    workArea.x + workArea.width - alertWindow.getBounds().width - 12,
+    workArea.y + 12,
+  );
+  if (!alertWindow.isVisible()) alertWindow.showInactive();
+  alertWindow.webContents.send("timed-alert", {
+    jobs,
+    chime: queue.data.chime ?? true,
+  });
+}
+function tick(force = false) {
   if (locked) return;
   try {
-    for (const j of queue.due()) {
-      queue.change(j, "showing");
-      show("alarm", true);
+    for (const job of queue.due()) {
+      queue.change(job, "showing");
+      currentAlerts.add(job.id);
+      force = true;
+    }
+    const visible = queue.data.jobs.filter(
+      (job) =>
+        currentAlerts.has(job.id) &&
+        (job.status === "showing" || job.status === "delivered"),
+    );
+    if (visible.length !== currentAlerts.size) {
+      currentAlerts.clear();
+      for (const job of visible) currentAlerts.add(job.id);
+      force = true;
+    }
+    if (!visible.length) {
+      if (alertWindow.isVisible()) alertWindow.hide();
+    } else if (force || !alertWindow.isVisible()) {
+      showAlerts(visible.sort((a, b) => b.time!.due - a.time!.due));
     }
   } catch {
     warning = "Could not persist alert. Check disk space.";
@@ -183,6 +213,7 @@ async function start() {
         shortcut: queue.data.shortcut,
         quick: queue.data.quick ?? 0,
         voiceLanguage: queue.data.voiceLanguage ?? "auto",
+        hindiScript: queue.data.hindiScript ?? "latin",
         spoken: !!queue.data.spoken,
         chime: queue.data.chime ?? true,
         warning,
@@ -227,6 +258,7 @@ async function start() {
             s.enabled = r.enabled;
             s.quick = r.quick;
             if (r.voiceLanguage) s.voiceLanguage = r.voiceLanguage;
+            if (r.hindiScript) s.hindiScript = r.hindiScript;
             s.spoken = r.spoken;
             s.chime = r.chime;
           });
@@ -268,6 +300,79 @@ async function start() {
     }
   });
   await win.loadFile(join(__dirname, "../dist/index.html"));
+  alertWindow = new BrowserWindow({
+    width: 340,
+    height: 212,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    show: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    webPreferences: {
+      preload: join(__dirname, "preload.js"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  alertWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  alertWindow.webContents.on("will-navigate", (e) => e.preventDefault());
+  ipcMain.on("timed-alert-size", (event, height: unknown) => {
+    if (
+      event.senderFrame !== alertWindow.webContents.mainFrame ||
+      typeof height !== "number" ||
+      !Number.isFinite(height)
+    )
+      return;
+    const maxHeight = Math.min(
+      420,
+      screen.getDisplayMatching(alertWindow.getBounds()).workArea.height - 30,
+    );
+    alertWindow.setSize(
+      340,
+      Math.max(108, Math.min(maxHeight, Math.ceil(height) + 24)),
+    );
+  });
+  ipcMain.handle(
+    "timed-alert-action",
+    (event, id: unknown, rev: unknown, action: unknown) => {
+      if (
+        event.senderFrame !== alertWindow.webContents.mainFrame ||
+        !alertWindow.isVisible() ||
+        locked ||
+        typeof id !== "string" ||
+        !currentAlerts.has(id) ||
+        typeof rev !== "number"
+      )
+        return { error: "Alert no longer available." };
+      try {
+        const job = queue.get(id, rev);
+        if (action === "delivered" && job.status === "showing") {
+          queue.change(job, "delivered");
+          return { job: queue.get(id, rev + 1) };
+        }
+        if (
+          (action === "done" ||
+            action === "snoozed" ||
+            action === "dismissed") &&
+          job.status === "delivered"
+        ) {
+          queue.change(job, action);
+          currentAlerts.delete(id);
+          tick(true);
+          return {};
+        }
+        return { error: "Action no longer available." };
+      } catch {
+        return { error: "Could not update the reminder. Try again." };
+      }
+    },
+  );
+  await alertWindow.loadFile(join(__dirname, "../dist/index.html"), {
+    hash: "alert",
+  });
   const quick = await setupQuick(
     bot,
     () => locked || !!voice,
@@ -317,12 +422,14 @@ async function start() {
   powerMonitor.on("suspend", () => {
     quick.cancel();
     hide();
+    alertWindow.hide();
   });
   powerMonitor.on("resume", recover);
   powerMonitor.on("lock-screen", () => {
     locked = true;
     quick.cancel();
     hide();
+    alertWindow.hide();
   });
   powerMonitor.on("unlock-screen", () => {
     locked = false;

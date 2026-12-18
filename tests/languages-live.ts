@@ -25,6 +25,7 @@ async function check() {
     }
     for (const text of [
       "আমাকে কী কী কিনতে হবে?",
+      "मुझे क्या क्या खरीदना है?",
       "Peep, mujhe kya kya kharidna hai?",
     ]) {
       const result = await quickNote(assistant, text);
@@ -38,6 +39,11 @@ async function check() {
           ),
         );
       }
+      if (/\p{Script=Devanagari}/u.test(text))
+        assert.doesNotMatch(
+          [result.message, ...result.answer!.items!].join(" "),
+          /\p{Script=Devanagari}/u,
+        );
     }
     for (const [text, action] of [
       ["কাল সকাল দশটায় রাহুলকে ফোন করার কথা মনে করিয়ে দিও।", /রাহুল/],
@@ -45,18 +51,14 @@ async function check() {
       ["Peep, 5 minute baad mujhe Priya ko call karna yaad dilana.", /Priya/i],
     ] as const) {
       const result = await quickNote(assistant, text);
-      console.log(result.card?.message);
-      assert.equal(result.card?.choices?.[0], "Schedule");
-      assert.match(result.card!.message, action);
-      if (assistant.q.data.jobs.length === 0) {
-        await assistant.run({ op: "choose", index: 0 });
-        assert.ok(assistant.q.data.jobs[0]?.time);
-      } else {
-        await assistant.run({
-          op: "choose",
-          index: result.card!.choices!.length - 1,
-        });
-      }
+      console.log(result.message);
+      assert.match(result.message, /^Scheduled ·/);
+      assert.match(result.message, action);
+      assert.ok(
+        assistant.q.data.jobs.some(
+          (job) => job.time && action.test(job.time.text),
+        ),
+      );
     }
   } finally {
     for (const source of (await memory.sources.list()).sources)

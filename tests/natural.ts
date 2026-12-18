@@ -43,9 +43,9 @@ async function run() {
     console.log(task.message);
     assert.ok(b.waiting);
     const reply = await quickNote(b, "In ten minutes.");
-    console.log(reply.card?.message);
-    assert.match(reply.card?.message ?? "", /dentist/i);
-    assert.equal(b.q.data.jobs.length, 0);
+    console.log(reply.message);
+    assert.match(reply.message, /Scheduled.*dentist/i);
+    assert.equal(b.q.data.jobs.length, 1);
   } finally {
     for (const src of (await m.sources.list()).sources)
       await m.sources.delete(src.id);

@@ -83,6 +83,7 @@ export const request = z.discriminatedUnion("op", [
     enabled: z.boolean(),
     quick: z.number().int().min(0).max(12),
     voiceLanguage: z.enum(voiceLanguages).optional(),
+    hindiScript: z.enum(["latin", "native"]).optional(),
     spoken: z.boolean(),
     chime: z.boolean(),
     shortcut: z
@@ -98,7 +99,7 @@ export type Request = z.infer<typeof request>;
 type Action = () => Promise<Card>;
 export class Assistant {
   previous?: { question: string; answer: string; until: number };
-  waiting?: { action: string; until: number };
+  waiting?: ({ action: string } | { timeRequest: string }) & { until: number };
   actions: Action[] = [];
   busy = false;
   constructor(public q: Queue) {}
@@ -138,6 +139,7 @@ export class Assistant {
       this.waiting = undefined;
       if (
         waiting &&
+        "action" in waiting &&
         start < waiting.until &&
         /^(?:at |in |tomorrow\b|today\b|on |next |[0-9])/i.test(
           normalizeVoiceTime(text),
@@ -153,6 +155,28 @@ export class Assistant {
           throw error;
         }
       }
+      if (waiting && "timeRequest" in waiting && start < waiting.until) {
+        const action = text
+          .replace(
+            /^(?:(?:it(?:'s| is) )?(?:about|for|to)|I (?:have|need|want) to)\s+/i,
+            "",
+          )
+          .replace(/[.!।]+$/, "")
+          .trim();
+        if (
+          action &&
+          !/[?？]/u.test(text) &&
+          !/^(?:what|when|where|why|how|can you|tell me|remember|save|remind me|cancel|move|actually|never mind)\b/i.test(
+            text,
+          ) &&
+          !/^(?:yes|yeah|okay|ok|sure|no|it|that|this)$/i.test(action)
+        ) {
+          return this.plan({
+            ...schedule(waiting.timeRequest, start),
+            text: action,
+          });
+        }
+      }
       if (changeQuestion(text)) return await latestChange(this.mem(), text);
       const localizedTime = normalizeVoiceTime(text) !== text;
       const timed =
@@ -161,6 +185,24 @@ export class Assistant {
           text,
         );
       const moving = /\b(move|reschedule|shift)\b/i.test(text);
+      if (timed && !moving && /\bremind me\b/i.test(text)) {
+        try {
+          const timing = schedule(text, start);
+          if (
+            /^(?:(?:hey|peep|please|just|okay|ok|remind me|reminder|to|for|about)[\s,.]*)+$/i.test(
+              timing.text,
+            )
+          ) {
+            this.waiting = { timeRequest: text, until: start + 120000 };
+            return {
+              message:
+                "What should I remind you about? Hold the shortcut and tell me.",
+            };
+          }
+        } catch (error) {
+          if (!(error instanceof Notice)) throw error;
+        }
+      }
       if (!this.connected || !process.env.OPENAI_API_KEY) {
         if (moving) return this.move(text);
         if (
@@ -206,6 +248,7 @@ export class Assistant {
         previous && previous.until > start
           ? { question: previous.question, answer: previous.answer }
           : undefined,
+        this.q.data.hindiScript ?? "latin",
       );
       if (shopping && !["recall", "clarify"].includes(p.intent)) {
         throw new Notice(

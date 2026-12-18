@@ -36,6 +36,7 @@ export type State = {
   shortcut: string;
   quick?: number;
   voiceLanguage?: VoiceLanguage;
+  hindiScript?: "latin" | "native";
   spoken?: boolean;
   chime?: boolean;
   enabled: boolean;

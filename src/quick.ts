@@ -150,8 +150,9 @@ export async function setupQuick(
     box.setPosition(Math.round(w.x + (w.width - 330) / 2), w.y + 4);
     box.showInactive();
     if (!ready) return finish("Voice unavailable. Try typing.");
-    if (bot.busy || bot.actions.length)
-      return finish("Finish the open request first.");
+    if (bot.busy) return finish("Still working…");
+    if (bot.actions.length)
+      return finish("Review or cancel in " + bot.q.data.shortcut + ".", 6500);
     phase = "starting";
     send(phase);
     worker.stdin.write((bot.q.data.quick ?? 0) + "\n");
@@ -214,7 +215,16 @@ export async function setupQuick(
         return hide();
       }
       if (uncertain || text.length > 1500) {
-        return finish("Not saved. Please repeat more clearly.", 4000);
+        if (text.length <= 1500) {
+          detail(text, {
+            message: "Please check what Peep heard before sending.",
+          });
+          return finish(
+            "Speech unclear. Repeat or review in " + bot.q.data.shortcut + ".",
+            6500,
+          );
+        }
+        return finish("Recording too long. Try a shorter phrase.", 4500);
       }
       send("processing", text.slice(0, 90));
       try {
@@ -222,11 +232,14 @@ export async function setupQuick(
         if (turn !== epoch) return;
         if (result.card) {
           detail("", result.card);
-          return finish("Open " + bot.q.data.shortcut + " to review.", 4500);
+          return finish(
+            "Review or cancel in " + bot.q.data.shortcut + ".",
+            6500,
+          );
         }
         if (result.answer) {
           const answer = preview(result.answer, bot.q.data.shortcut);
-          detail("", result.answer);
+          if (answer.hint) detail("", result.answer);
           phase = "reply";
           const alert = result.answer.alerts?.[0];
           pending = alert ? { id: alert.id, rev: alert.rev } : undefined;

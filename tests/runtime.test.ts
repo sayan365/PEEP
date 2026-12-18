@@ -103,7 +103,10 @@ test("memory off cannot recall and still schedules after explicit choice", async
     a.run({ op: "submit", text: "Where is the list?" }),
     /off/,
   );
-  const card = await a.run({ op: "submit", text: "Remind me in 5 minutes" });
+  const card = await a.run({
+    op: "submit",
+    text: "Remind me in 5 minutes to stretch",
+  });
   assert.match(card.message, /local only/);
   assert.equal(q.data.jobs.length, 0);
   await a.run({ op: "choose", index: 0 });
@@ -133,13 +136,27 @@ test("voice sign-off dismisses without creating an action", async () => {
   assert.equal(bot.actions.length, 0);
   assert.equal(q.data.jobs.length, 0);
 });
-test("hold to talk keeps changes and timed reminders behind review", async () => {
+test("quick reminder collects its purpose and schedules without a hidden review", async () => {
   const { q } = setup();
   q.edit((s) => (s.enabled = false));
   const a = new Assistant(q);
-  const result = await quickNote(a, "Remind me in five minutes");
-  assert.equal(result.card?.choices?.[0], "Schedule");
+  const prompt = await quickNote(a, "Hey just remind me after five minutes");
+  assert.match(prompt.message, /what should I remind you about/i);
   assert.equal(q.data.jobs.length, 0);
+  const result = await quickNote(a, "I have to complete the demo video");
+  assert.match(result.message, /Scheduled.*complete the demo video/i);
+  assert.equal(q.data.jobs[0].time?.text, "complete the demo video");
+  assert.equal(a.actions.length, 0);
+});
+test("quick reminder still asks for review when there is a time conflict", async () => {
+  const { q } = setup();
+  q.edit((s) => (s.enabled = false));
+  const text = "Remind me tomorrow at 11 AM to finish the demo video";
+  q.put("", schedule(text));
+  const a = new Assistant(q);
+  const result = await quickNote(a, text);
+  assert.match(result.card?.message ?? "", /conflict/i);
+  assert.equal(q.data.jobs.length, 1);
 });
 import { parseTranscript, wav } from "../src/whisper";
 test("local speech input has 16 kHz mono PCM and preserves the last sample", () => {
@@ -282,13 +299,14 @@ test("note extraction preserves quantities and rejects unspoken detail", () => {
     undefined,
   );
 });
-test("a second utterance can supply the missing time and still needs confirmation", async () => {
+test("a quick follow-up can supply a missing time and schedule immediately", async () => {
   const { q } = setup();
   const bot = new Assistant(q);
+  q.edit((s) => (s.enabled = false));
   bot.waiting = { action: "call Sam", until: Date.now() + 60000 };
   const reply = await quickNote(bot, "In ten minutes.");
-  assert.match(reply.card?.message ?? "", /call Sam/);
-  assert.equal(q.data.jobs.length, 0);
+  assert.match(reply.message, /Scheduled.*call Sam/);
+  assert.equal(q.data.jobs.length, 1);
 });
 
 import { readingClock, readingTime } from "../src/quick-note";

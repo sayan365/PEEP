@@ -78,7 +78,8 @@ export async function quickNote(
   const simple = simpleShopping(text);
   if (
     simple &&
-    explicitNote(text) &&
+    !(bot.waiting && bot.waiting.until > Date.now()) &&
+    (explicitNote(text) || /^(?:মনে রেখো|याद रखो)[,।\s]/u.test(text)) &&
     !shoppingQuestion(text) &&
     !bot.q.data.jobs.some((j) => !j.time && j.status === "pending")
   ) {
@@ -88,7 +89,16 @@ export async function quickNote(
   }
   const card = await bot.run({ op: "submit", text }, true);
   const choice = card.choices?.[0];
-  // A deliberate press authorizes new notes. Edits, deletion and dates still need review.
+  // Only an unambiguous new alarm may bypass the full review.
+  if (
+    choice === "Schedule" &&
+    card.choices?.length === 2 &&
+    !card.alerts?.length
+  ) {
+    const receipt = await bot.run({ op: "choose", index: 0 });
+    return { message: receipt.message, answer: receipt };
+  }
+  // Edits, deletions and scheduling conflicts still need review.
   if (
     (choice === "Remember" || choice === "Arm reminder") &&
     !card.alerts?.length

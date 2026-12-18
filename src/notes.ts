@@ -72,6 +72,14 @@ export function cleanNote(input: string, note: Note | null) {
 }
 
 export function simpleShopping(text: string) {
+  const spokenList = text.match(
+    /^(?:মনে রেখো[,।\s]+আমাকে\s+(.+?)\s+কিনতে হবে|याद रखो[,।\s]+मुझे\s+(.+?)\s+खरीद(?:ना|नी|ने)\s+(?:है|हैं))[.!।]?$/u,
+  );
+  if (spokenList) {
+    const items = spokenList[1] ?? spokenList[2];
+    if (!/[?？।;]|আসলে|বদলে|কিন্তু|কিনতে হবে না|नहीं|मत|लेकिन|बजाय/u.test(items))
+      return cleanNote(text, { kind: "shopping", parts: [items] });
+  }
   const match = text.match(
     /^(?:(?:hey[, ]+)?peep[, ]+)?(?:please )?(?:remember[, ]+)?(?:(?:i (?:need|want|have) )?to )?(?:buy|purchase)\s+(.+?)\.?$/i,
   );

@@ -1,5 +1,16 @@
 import { test, expect } from "@playwright/test";
-import { _electron as electron } from "playwright";
+import { _electron as electron, type ElectronApplication } from "playwright";
+async function reminderWindow(app: ElectronApplication) {
+  await expect
+    .poll(() => app.windows().some((p) => p.url().endsWith("#alert")))
+    .toBe(true);
+  return app.windows().find((p) => p.url().endsWith("#alert"))!;
+}
+async function openComposer(app: ElectronApplication) {
+  await app.evaluate(({ app }) =>
+    app.emit("second-instance", {}, ["PEEP.exe", "--open"], "", {}),
+  );
+}
 test("Windows scheduler survives quit, shows once and snoozes", async () => {
   const launch = () => electron.launch({ args: [".", "--peep-test"] });
   let app = await launch();
@@ -38,12 +49,21 @@ test("Windows scheduler survives quit, shows once and snoozes", async () => {
     page = await app.firstWindow();
     await expect(page.getByLabel("Message")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByText(label, { exact: true })).toBeVisible({
+    const reminder = await reminderWindow(app);
+    await expect(reminder.getByText(label, { exact: true })).toBeVisible({
       timeout: 70000,
     });
     console.log("elapsed ms", Date.now() - start);
-    await page.screenshot({ path: ".test-alert.png" });
-    await page.getByText("Snooze 5 min").click({ timeout: 3000 });
+    await reminder.screenshot({ path: ".test-alert.png" });
+    expect(
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.webContents.getURL().includes("#"))
+          ?.isVisible(),
+      ),
+    ).toBe(false);
+    await reminder.getByText("Snooze 5 min").click({ timeout: 3000 });
+    await openComposer(app);
     await page.getByLabel("Upcoming").click();
     await expect(page.getByText(/snoozed/).last()).toBeVisible();
     await page
@@ -64,7 +84,7 @@ test("hold shortcut, speech bridge and minimal overlay", async () => {
   });
   try {
     const page = await app.firstWindow();
-    await expect.poll(() => app.windows().length).toBe(2);
+    await expect.poll(() => app.windows().length).toBe(3);
     const quick = app.windows().find((p) => p.url().includes("#quick"))!;
     await expect
       .poll(() =>
@@ -118,12 +138,10 @@ test("timed reminders chime once and honor mute", async () => {
   try {
     const page = await app.firstWindow();
     await page.getByLabel("Message").waitFor();
-    await expect
-      .poll(() => app.windows().some((w) => w.url().includes("#quick")))
-      .toBe(true);
+    const reminder = await reminderWindow(app);
     await app.evaluate(({ BrowserWindow }) => {
-      const wc = BrowserWindow.getAllWindows().find(
-        (w) => !w.webContents.getURL().includes("#quick"),
+      const wc = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith("#alert"),
       )!.webContents;
       (globalThis as any).rings = 0;
       wc.on("audio-state-changed", (details) => {
@@ -141,10 +159,18 @@ test("timed reminders chime once and honor mute", async () => {
       await page.getByLabel("Message").press("Enter");
       await page.getByRole("button", { name: "Schedule", exact: true }).click();
       await page.keyboard.press("Escape");
-      await page.getByText(label, { exact: true }).waitFor({ timeout: 8000 });
+      await reminder
+        .getByText(label, { exact: true })
+        .waitFor({ timeout: 8000 });
       await page.waitForTimeout(1800);
       expect(await app.evaluate(() => (globalThis as any).rings)).toBe(1);
-      await page.getByRole("button", { name: "Done", exact: true }).click();
+      await reminder
+        .getByRole("button", {
+          name: enabled ? "Done" : "Dismiss",
+          exact: true,
+        })
+        .click();
+      await openComposer(app);
     }
     await page.getByLabel("Settings").click();
     await page.getByLabel("Reminder chime").check();
@@ -254,6 +280,77 @@ test("speech language can be changed from Settings", async () => {
         ),
       )
       .toBe(mode);
+  } finally {
+    await app.close();
+  }
+});
+
+test("reopening the composer clears old answers and keeps the draft", async () => {
+  const app = await electron.launch({
+    args: [".", "--peep-test", "--background"],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByLabel("Message").waitFor();
+    await reminderWindow(app);
+    await openComposer(app);
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => !w.webContents.getURL().includes("#"))
+            ?.isVisible(),
+        ),
+      )
+      .toBe(true);
+    await app.evaluate(({ BrowserWindow }, url) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL() === url)!
+        .webContents.send("review", {
+          text: "",
+          card: { message: "An earlier answer" },
+        });
+    }, page.url());
+    await expect(page.getByText("An earlier answer")).toBeVisible();
+    await page.getByLabel("Message").fill("My draft");
+    await page.keyboard.press("Escape");
+    await openComposer(app);
+    await expect(page.getByText("An earlier answer")).toHaveCount(0);
+    await expect(page.getByLabel("Message")).toHaveValue("My draft");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a new alert appears while an earlier alert is still open", async () => {
+  const app = await electron.launch({ args: [".", "--peep-test", "--background"] });
+  try {
+    const page = await app.firstWindow();
+    const reminder = await reminderWindow(app);
+    await openComposer(app);
+    const suffix = Date.now();
+    const first = "First alert " + suffix;
+    const second = "Second alert " + suffix;
+    for (const [label, seconds] of [[first, 4], [second, 6]] as const) {
+      const message = page.getByLabel("Message");
+      await message.fill(`Remind me in ${seconds} seconds to ${label}`);
+      await message.press("Enter");
+      await page.getByRole("button", { name: "Schedule", exact: true }).click();
+      await expect(page.getByText(/Scheduled ·/)).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    const card = (label: string) => reminder.getByRole("alertdialog").filter({ hasText: label });
+    await expect(card(first)).toBeVisible({ timeout: 8000 });
+    await expect(card(second)).toBeVisible({ timeout: 8000 });
+    await card(first).getByRole("button", { name: "Snooze 5 min" }).click();
+    await expect(card(first)).toHaveCount(0);
+    await expect(card(second)).toBeVisible();
+    await card(second).getByRole("button", { name: "Done" }).click();
+    await openComposer(app);
+    await page.getByRole("button", { name: "Upcoming" }).click();
+    const job = page.locator("article").filter({ hasText: first });
+    await expect(job).toContainText("snoozed");
+    await job.getByRole("button", { name: "Cancel alert" }).click();
   } finally {
     await app.close();
   }

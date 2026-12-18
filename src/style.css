@@ -447,3 +447,70 @@ main {
   padding-top: 7px;
   color: #e2d7ff;
 }
+
+.reminder-stack {
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.reminder-stack-inner {
+  display: grid;
+  gap: 8px;
+}
+
+.reminder-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid #ffffff26;
+  border-radius: 20px;
+  color: #fff;
+  background: #211e2af5;
+  box-shadow: 0 4px 10px #1813294d;
+  animation: drop 0.24s ease-out;
+}
+
+.reminder-popup-heading,
+.reminder-popup-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reminder-popup-heading strong {
+  font-size: 13px;
+  color: #e4d9ff;
+}
+
+.reminder-popup-text {
+  margin: 0;
+  max-height: 62px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.reminder-popup [role="status"] {
+  margin: 0;
+  font-size: 12px;
+  color: #ffd0dc;
+}
+
+.reminder-popup-actions button {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 7px 6px;
+  color: #fff;
+  background: #ffffff16;
+}
+
+.reminder-popup-actions button:hover {
+  background: #ffffff2a;
+}
+
+.reminder-popup-actions button:first-child {
+  color: #211a32;
+  background: #cbb8ff;
+}
