@@ -16,6 +16,7 @@ import { Assistant, request } from "./assistant";
 import { Queue } from "./runtime";
 import { Notice, fact } from "./memory";
 import { setupQuick, chord } from "./quick";
+import { transcribe } from "./whisper";
 
 const testing = process.argv.includes("--peep-test");
 if (testing) {
@@ -46,24 +47,15 @@ let locked = false,
 function speech() {
   if (voice) throw new Notice("Already listening.");
   return new Promise<string>((resolve, reject) => {
-    const script =
-      "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Speech; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $r=New-Object System.Speech.Recognition.SpeechRecognitionEngine; try{$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); $r.SetInputToDefaultAudioDevice(); $r.Recognize([TimeSpan]::FromSeconds(7)).Text}finally{$r.Dispose()}";
-    const p = (voice = spawn(
-      join(
-        process.env.SystemRoot!,
-        "System32/WindowsPowerShell/v1.0/powershell.exe",
-      ),
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      {
-        windowsHide: true,
-        timeout: 15000,
-        env: {
-          SystemRoot: process.env.SystemRoot,
-          TEMP: process.env.TEMP,
-          USERPROFILE: process.env.USERPROFILE,
-        },
+    const p = (voice = spawn(join(__dirname, "PeepCapture.exe"), ["--button"], {
+      windowsHide: true,
+      timeout: 14000,
+      env: {
+        SystemRoot: process.env.SystemRoot,
+        TEMP: process.env.TEMP,
+        USERPROFILE: process.env.USERPROFILE,
       },
-    ));
+    }));
     let text = "";
     p.stdout!.setEncoding("utf8").on("data", (c) => (text += c));
     p.on("error", () =>
@@ -71,8 +63,12 @@ function speech() {
     );
     p.on("close", () => {
       voice = undefined;
-      text.trim()
-        ? resolve(text.trim())
+      const pcm = text.trim().split(/\r?\n/).at(-1);
+      pcm?.startsWith("pcm ")
+        ? transcribe(pcm.slice(4)).then(
+            (result) => resolve(result.text),
+            reject,
+          )
         : reject(
             new Notice(
               "No speech recognized. Check the Windows microphone or type instead.",
@@ -187,6 +183,7 @@ async function start() {
         shortcut: queue.data.shortcut,
         quick: queue.data.quick ?? 0,
         spoken: !!queue.data.spoken,
+        chime: queue.data.chime ?? true,
         warning,
       });
       switch (r.op) {
@@ -228,6 +225,7 @@ async function start() {
             s.enabled = r.enabled;
             s.quick = r.quick;
             s.spoken = r.spoken;
+            s.chime = r.chime;
           });
           return state();
         }
@@ -271,7 +269,6 @@ async function start() {
     bot,
     () => locked || !!voice,
     (text, card) => {
-      show();
       win.webContents.send("review", { text, card });
     },
     testing && process.argv.includes("--speech-test"),

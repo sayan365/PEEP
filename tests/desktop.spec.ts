@@ -73,7 +73,7 @@ test("hold shortcut, speech bridge and minimal overlay", async () => {
         ),
       )
       .toBe(true);
-    await expect(quick.getByText("Remember to buy milk")).toBeVisible({
+    await expect(quick.getByText(/Remember to buy milk/i)).toBeVisible({
       timeout: 15000,
     });
     await quick.waitForTimeout(450);
@@ -109,6 +109,46 @@ test("hold shortcut, speech bridge and minimal overlay", async () => {
         ),
       )
       .toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+test("timed reminders chime once and honor mute", async () => {
+  const app = await electron.launch({ args: [".", "--peep-test"] });
+  try {
+    const page = await app.firstWindow();
+    await page.getByLabel("Message").waitFor();
+    await expect
+      .poll(() => app.windows().some((w) => w.url().includes("#quick")))
+      .toBe(true);
+    await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows().find(
+        (w) => !w.webContents.getURL().includes("#quick"),
+      )!.webContents;
+      (globalThis as any).rings = 0;
+      wc.on("audio-state-changed", (details) => {
+        if (details.audible) (globalThis as any).rings++;
+      });
+    });
+    for (const enabled of [true, false]) {
+      await page.getByLabel("Settings").click();
+      await page.getByLabel("Reminder chime").setChecked(enabled);
+      await page.getByText("Apply").click();
+      const label = "Chime" + Date.now();
+      await page
+        .getByLabel("Message")
+        .fill("Remind me in 4 seconds to " + label);
+      await page.getByLabel("Message").press("Enter");
+      await page.getByRole("button", { name: "Schedule", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.getByText(label, { exact: true }).waitFor({ timeout: 8000 });
+      await page.waitForTimeout(1800);
+      expect(await app.evaluate(() => (globalThis as any).rings)).toBe(1);
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+    }
+    await page.getByLabel("Settings").click();
+    await page.getByLabel("Reminder chime").check();
+    await page.getByText("Apply").click();
   } finally {
     await app.close();
   }

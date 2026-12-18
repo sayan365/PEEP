@@ -24,7 +24,7 @@ for (const file of [
   "dist",
   "out/main.js",
   "out/preload.js",
-  "out/PeepVoice.exe",
+  "out/PeepCapture.exe",
 ])
   cpSync(file, join(app, file), { recursive: true });
 writeFileSync(
@@ -50,4 +50,19 @@ const licenses = [
 writeFileSync(join(folder, "THIRD-PARTY.txt"), licenses.join("\n\n"));
 if (existsSync(join(folder, ".env")))
   throw Error("Private .env found. Never share this folder.");
+
+const voice = join(app, "whisper");
+mkdirSync(join(voice, "Release"), { recursive: true });
+const model = "ggml-small.en-q5_1.bin";
+cpSync(join("whisper", model), join(voice, model));
+for (const file of readdirSync("whisper/Release")) {
+  if (file === "whisper-cli.exe" || /^(ggml.*|whisper)\.dll$/i.test(file))
+    cpSync(join("whisper/Release", file), join(voice, "Release", file));
+}
 console.log("Portable folder ready", folder);
+for (const name of ["whisper-cpp", "whisper"]) {
+  cpSync(
+    join("docs", name + "-LICENSE.txt"),
+    join(folder, name + "-LICENSE.txt"),
+  );
+}

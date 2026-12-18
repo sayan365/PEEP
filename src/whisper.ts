@@ -1,0 +1,98 @@
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { Notice } from "./memory";
+
+// whisper-cli accepts WAV on stdin. Pad the edges so the last word has a tail.
+export function wav(pcm: Buffer) {
+  if (!pcm.length || pcm.length > 1024000 || pcm.length % 2)
+    throw new Notice("Invalid microphone clip.");
+  const data = Buffer.alloc(44 + 3200 + pcm.length + 9600);
+  data.write("RIFF", 0);
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(16000, 24);
+  data.writeUInt32LE(32000, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(data.length - 44, 40);
+  pcm.copy(data, 44 + 3200);
+  return data;
+}
+export function parseTranscript(output: string) {
+  const segments: { text: string; tokens: { text: string; p: number }[] }[] =
+    JSON.parse(output).transcription;
+  const text = segments
+    .map((s) => s.text.trim())
+    .join(" ")
+    .trim();
+  const tokens = segments
+    .flatMap((s) => s.tokens)
+    .filter((t) => !t.text.startsWith("[_") && /[a-z0-9]/i.test(t.text));
+  const confidence =
+    tokens.reduce((sum, t) => sum + t.p, 0) / Math.max(tokens.length, 1);
+  if (
+    !tokens.length ||
+    !text ||
+    /^\[.*\]$|^\(.*\)$|^thank(s| you) for watching[.!]?$/i.test(text)
+  )
+    throw new Notice("No clear speech. Please try again.");
+  return {
+    text,
+    uncertain: confidence < 0.57 || tokens.some((t) => t.p < 0.08),
+  };
+}
+export function transcribe(
+  base64: string,
+): Promise<ReturnType<typeof parseTranscript>> {
+  const root = join(__dirname, "../whisper");
+  const input = wav(Buffer.from(base64, "base64"));
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      join(root, "Release/whisper-cli.exe"),
+      [
+        "-m",
+        join(root, "ggml-small.en-q5_1.bin"),
+        "-l",
+        "en",
+        "-ojf",
+        "-of",
+        "-",
+        "-np",
+        "-ng",
+        "-t",
+        "5",
+        "-bs",
+        "3",
+        "-f",
+        "-",
+      ],
+      {
+        windowsHide: true,
+        timeout: 35000,
+        env: { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP },
+      },
+    );
+    let output = "";
+    const fail = () =>
+      reject(
+        new Notice("Local Whisper unavailable. Check model installation."),
+      );
+    proc.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    proc.stderr.resume();
+    proc.on("error", fail);
+    proc.stdin.on("error", fail);
+    proc.on("close", (code) => {
+      if (code !== 0) return fail();
+      try {
+        resolve(parseTranscript(output));
+      } catch (e) {
+        reject(e);
+      }
+    });
+    proc.stdin.end(input);
+  });
+}

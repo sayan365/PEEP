@@ -54,6 +54,7 @@ export const request = z.discriminatedUnion("op", [
     enabled: z.boolean(),
     quick: z.number().int().min(0).max(12),
     spoken: z.boolean(),
+    chime: z.boolean(),
     shortcut: z
       .string()
       .regex(

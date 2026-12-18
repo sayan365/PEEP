@@ -15,10 +15,12 @@ import type { Request, Card } from "./assistant";
 import type { Job } from "./runtime";
 import type { Fact } from "./memory";
 import "./style.css";
+import { chime } from "./chime";
 type QuickEvent = { state: string; message: string; level: number };
 type State = {
   quick: number;
   spoken: boolean;
+  chime: boolean;
   jobs: Job[];
   shortcut: string;
   enabled: boolean;
@@ -58,7 +60,12 @@ function App() {
   const input = useRef<HTMLInputElement>(null),
     panel = useRef<HTMLElement>(null);
   const [quick, setQuick] = useState(0),
+    [sound, setSound] = useState(true),
     [spoken, setSpoken] = useState(false);
+  const playChime = () =>
+    void chime().catch(() =>
+      setError("Sound unavailable. Check your audio output."),
+    );
   const hide = () => send({ op: "hide" });
   async function reload() {
     const s = await send({ op: "state" });
@@ -73,6 +80,7 @@ function App() {
       key(s.shortcut);
       setQuick(s.quick);
       setSpoken(s.spoken);
+      setSound(s.chime);
       toggle(s.enabled);
     }
     if (p === "memories") {
@@ -90,7 +98,7 @@ function App() {
     window.peep.review((r) => {
       setCard(r.card);
       setText(r.text);
-      setError(r.text ? "Please review what I heard before sending." : "");
+      setError("");
       setPage("home");
     });
     window.peep.listen((p) => void open(p));
@@ -126,6 +134,7 @@ function App() {
             action: "delivered",
           });
           if (!s.error) {
+            if (s.chime) playChime();
             setState(s);
             setVisible((v) =>
               v.map((x) =>
@@ -354,7 +363,7 @@ function App() {
                 />
                 <button
                   type="button"
-                  title="Windows speech recognition"
+                  title="Local Whisper transcription"
                   aria-label={mic ? "Stop" : "Speak"}
                   disabled={busy && !mic}
                   onClick={() => {
@@ -402,6 +411,17 @@ function App() {
               />
               Speak save confirmation
             </label>
+            <div className="row">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={sound}
+                  onChange={(e) => setSound(e.target.checked)}
+                />
+                Reminder chime
+              </label>
+              <button onClick={playChime}>Preview sound</button>
+            </div>
             <label>
               Full view
               <input value={shortcut} onChange={(e) => key(e.target.value)} />
@@ -420,13 +440,20 @@ function App() {
               conversations.
             </p>
             <p>
-              Speech uses Windows on this device. Hold to speak and release to
-              save a clear note automatically. Uncertain speech opens for
-              review.
+              Whisper transcribes English on this device. Hold to speak and
+              release to save a clear note. If speech is unclear, the mascot
+              asks you to repeat it.
             </p>
             <button
               onClick={() =>
-                act({ op: "settings", shortcut, enabled, quick, spoken })
+                act({
+                  op: "settings",
+                  shortcut,
+                  enabled,
+                  quick,
+                  spoken,
+                  chime: sound,
+                })
               }
             >
               Apply

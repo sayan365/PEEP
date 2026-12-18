@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Assistant, Card } from "./assistant";
 
 export const chord = (key: number) => (key ? "Ctrl+F" + key : "Ctrl+Space");
-import { closing, quickNote } from "./quick-note";
+import { closing, quickNote, saveProblem } from "./quick-note";
+import { transcribe } from "./whisper";
 export async function setupQuick(
   bot: Assistant,
   blocked: () => boolean,
@@ -39,7 +40,7 @@ export async function setupQuick(
     timeout: NodeJS.Timeout | undefined,
     epoch = 0;
   const worker = spawn(
-    join(__dirname, "PeepVoice.exe"),
+    join(__dirname, "PeepCapture.exe"),
     synthetic ? ["--selftest"] : [],
     {
       windowsHide: true,
@@ -126,31 +127,44 @@ export async function setupQuick(
     if (line === "empty" || line === "canceled")
       return finish("Didn’t catch that");
     if (line === "error") return finish("Check microphone access");
-    if (!/^(text|review) /.test(line)) return;
-    const text = line.slice(line.indexOf(" ") + 1).trim();
+    if (!line.startsWith("pcm ")) return;
+    const turn = epoch;
+    let resultText;
+    try {
+      resultText = await transcribe(line.slice(4));
+    } catch {
+      if (turn === epoch) finish("No clear speech. Try again.");
+      return;
+    }
+    if (turn !== epoch) return;
+    const { text, uncertain } = resultText;
     if (synthetic) {
       finish(text, 5000);
       return;
     }
     if (closing(text)) return hide();
-    if (line.startsWith("review ") || text.length > 1500) {
-      hide();
-      detail(text.slice(0, 1500));
-      return;
+    if (uncertain || text.length > 1500) {
+      return finish("Not saved. Please repeat more clearly.", 4000);
     }
-    const turn = epoch;
+    send("processing", text.slice(0, 90));
     try {
       const result = await quickNote(bot, text);
       if (turn !== epoch) return;
       if (result.card) {
-        hide();
         detail("", result.card);
-        return;
+        return finish("Open " + bot.q.data.shortcut + " to review.", 4500);
       }
       if (result.speak && bot.q.data.spoken) worker.stdin.write("saved\n");
-      finish(result.message, result.speak ? 2300 : 5500);
-    } catch {
-      if (turn === epoch) finish("Couldn’t confirm. Check Memories.", 4000);
+      finish(
+        result.speak ? "Saved · " + text.slice(0, 80) : result.message,
+        result.speak ? 4200 : 5500,
+      );
+    } catch (error) {
+      if (turn === epoch) {
+        const reason = saveProblem(error);
+        detail(text, { message: reason });
+        finish(reason + " Draft in " + bot.q.data.shortcut, 6500);
+      }
     }
   });
   return {

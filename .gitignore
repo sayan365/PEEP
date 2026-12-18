@@ -7,6 +7,8 @@ out/
 *.log
 .test*/
 .test-*.png
+.test-*.cjs
 PEEP_Master_PRD_for_Codex.md
 release/
 
+whisper/

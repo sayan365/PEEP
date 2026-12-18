@@ -10,7 +10,8 @@
     "proof": "tsx tests/proof.ts",
     "smoke": "npm run build && playwright test",
     "live": "tsx tests/live.ts",
-    "package:win": "npm run build && node scripts/package.cjs"
+    "package:win": "npm run build && node scripts/package.cjs",
+    "setup:voice": "powershell.exe -NoProfile -File scripts/setup-voice.ps1"
   },
   "dependencies": {
     "chrono-node": "^2.10.3",

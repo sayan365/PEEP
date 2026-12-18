@@ -141,3 +141,77 @@ test("hold to talk keeps changes and timed reminders behind review", async () =>
   assert.equal(result.card?.choices?.[0], "Schedule");
   assert.equal(q.data.jobs.length, 0);
 });
+import { parseTranscript, wav } from "../src/whisper";
+test("local speech input has 16 kHz mono PCM and preserves the last sample", () => {
+  const raw = Buffer.from([1, 2, 3, 4]);
+  const data = wav(raw);
+  assert.equal(data.readUInt32LE(24), 16000);
+  assert.equal(data.readUInt16LE(22), 1);
+  assert.equal(data.readUInt32LE(40), data.length - 44);
+  assert.deepEqual(data.subarray(3244, 3248), raw);
+  assert.throws(() => wav(Buffer.alloc(1)));
+});
+test("uncertain speech cannot auto-save and empty output is rejected", () => {
+  const output = (p: number) =>
+    JSON.stringify({
+      transcription: [
+        {
+          text: " hello",
+          tokens: [
+            { text: "[_TT_0]", p: 0 },
+            { text: " hello", p },
+          ],
+        },
+      ],
+    });
+  assert.equal(parseTranscript(output(0.05)).uncertain, true);
+  assert.deepEqual(parseTranscript(output(0.98)), {
+    text: "hello",
+    uncertain: false,
+  });
+  assert.throws(() => parseTranscript('{"transcription":[]}'));
+});
+import { explicitNote, saveProblem } from "../src/quick-note";
+test("explicit voice notes skip model routing but edits and timers do not", () => {
+  assert.equal(
+    explicitNote("Remember to buy a blue notebook and a green pencil."),
+    true,
+  );
+  for (const utterance of [
+    "Remember to remind me tomorrow",
+    "Remember my meeting at 3 PM",
+    "Did you remember to buy milk?",
+    "Actually change the list",
+  ]) {
+    assert.equal(explicitNote(utterance), false);
+  }
+  assert.match(saveProblem({ status: 429 }), /rate limit/);
+});
+test("a lost source receipt reuses the same external id without repeating the write", async () => {
+  const { q } = setup();
+  const bot = new Assistant(q);
+  let attempts = 0,
+    key = "";
+  bot.mem = () =>
+    ({
+      memories: {
+        add: async ({ externalId }: { externalId: string }) => {
+          attempts++;
+          key = externalId;
+          throw new Error("timeout");
+        },
+      },
+      sources: {
+        get: async ({ externalId }: { externalId: string }) => {
+          assert.equal(externalId, key);
+          return { id: "test", status: "reading" };
+        },
+      },
+    }) as unknown as ReturnType<Assistant["mem"]>;
+  assert.equal(
+    (await quickNote(bot, "Remember to buy apples.")).source,
+    "test",
+  );
+  assert.equal(attempts, 1);
+  assert.equal(bot.busy, false);
+});

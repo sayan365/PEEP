@@ -34,6 +34,7 @@ export type State = {
   shortcut: string;
   quick?: number;
   spoken?: boolean;
+  chime?: boolean;
   enabled: boolean;
   jobs: Job[];
   history: Job[];
