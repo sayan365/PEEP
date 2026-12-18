@@ -1,0 +1,168 @@
+import { BrowserWindow, screen, globalShortcut } from "electron";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { join } from "node:path";
+import type { Assistant, Card } from "./assistant";
+
+export const chord = (key: number) => (key ? "Ctrl+F" + key : "Ctrl+Space");
+import { closing, quickNote } from "./quick-note";
+export async function setupQuick(
+  bot: Assistant,
+  blocked: () => boolean,
+  detail: (text: string, card?: Card) => void,
+  synthetic = false,
+) {
+  const box = new BrowserWindow({
+    width: 330,
+    height: 184,
+    show: false,
+    focusable: false,
+    frame: false,
+    resizable: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    webPreferences: {
+      preload: join(__dirname, "preload.js"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  box.setIgnoreMouseEvents(true);
+  box.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  box.webContents.on("will-navigate", (e) => e.preventDefault());
+  await box.loadFile(join(__dirname, "../dist/index.html"), { hash: "quick" });
+  let phase = "idle",
+    ready = false,
+    timeout: NodeJS.Timeout | undefined,
+    epoch = 0;
+  const worker = spawn(
+    join(__dirname, "PeepVoice.exe"),
+    synthetic ? ["--selftest"] : [],
+    {
+      windowsHide: true,
+      env: {
+        SystemRoot: process.env.SystemRoot,
+        TEMP: process.env.TEMP,
+        USERPROFILE: process.env.USERPROFILE,
+        LOCALAPPDATA: process.env.LOCALAPPDATA,
+      },
+    },
+  );
+  const send = (state: string, message = "", level = 0) =>
+    box.webContents.send("quick", { state, message, level });
+  function hide() {
+    clearTimeout(timeout);
+    phase = "idle";
+    box.hide();
+    send("idle");
+  }
+  function finish(message: string, ms = 2700) {
+    clearTimeout(timeout);
+    if (!message) {
+      hide();
+      return;
+    }
+    phase = "reply";
+    send("reply", message);
+    timeout = setTimeout(hide, ms);
+  }
+  function start() {
+    if (
+      blocked() ||
+      phase === "listening" ||
+      phase === "processing" ||
+      phase === "starting"
+    )
+      return;
+    clearTimeout(timeout);
+    const w = screen.getDisplayNearestPoint(
+      screen.getCursorScreenPoint(),
+    ).workArea;
+    box.setPosition(Math.round(w.x + (w.width - 330) / 2), w.y + 4);
+    box.showInactive();
+    if (!ready) return finish("Voice unavailable. Try typing.");
+    if (bot.busy || bot.actions.length)
+      return finish("Finish the open request first.");
+    phase = "starting";
+    send(phase);
+    worker.stdin.write((bot.q.data.quick ?? 0) + "\n");
+    timeout = setTimeout(() => {
+      worker.stdin.write("cancel\n");
+      finish("Try again");
+    }, 35000);
+  }
+  worker.stdin.on("error", () => {});
+  worker.on("error", () => {
+    ready = false;
+  });
+  worker.on("exit", () => {
+    ready = false;
+    if (phase === "listening" || phase === "starting")
+      finish("Voice unavailable");
+  });
+  createInterface({ input: worker.stdout }).on("line", async (line) => {
+    if (line === "ready") {
+      ready = true;
+      return;
+    }
+    if (synthetic && line === "listening") {
+      phase = "starting";
+      box.showInactive();
+    }
+    if (phase === "idle" || phase === "reply") return;
+    if (line.startsWith("level ")) {
+      if (phase === "listening") send("listening", "", Number(line.slice(6)));
+      return;
+    }
+    if (line === "listening" || line === "processing") {
+      phase = line;
+      send(phase);
+      return;
+    }
+    clearTimeout(timeout);
+    if (line === "empty" || line === "canceled")
+      return finish("Didn’t catch that");
+    if (line === "error") return finish("Check microphone access");
+    if (!/^(text|review) /.test(line)) return;
+    const text = line.slice(line.indexOf(" ") + 1).trim();
+    if (synthetic) {
+      finish(text, 5000);
+      return;
+    }
+    if (closing(text)) return hide();
+    if (line.startsWith("review ") || text.length > 1500) {
+      hide();
+      detail(text.slice(0, 1500));
+      return;
+    }
+    const turn = epoch;
+    try {
+      const result = await quickNote(bot, text);
+      if (turn !== epoch) return;
+      if (result.card) {
+        hide();
+        detail("", result.card);
+        return;
+      }
+      if (result.speak && bot.q.data.spoken) worker.stdin.write("saved\n");
+      finish(result.message, result.speak ? 2300 : 5500);
+    } catch {
+      if (turn === epoch) finish("Couldn’t confirm. Check Memories.", 4000);
+    }
+  });
+  return {
+    register: (key: number) => globalShortcut.register(chord(key), start),
+    cancel: () => {
+      epoch++;
+      worker.stdin.write("cancel\n");
+      hide();
+    },
+    close: () => {
+      clearTimeout(timeout);
+      worker.kill();
+    },
+  };
+}

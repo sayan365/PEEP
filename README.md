@@ -1,0 +1,61 @@
+# PEEP
+
+Your second memory. A Windows tray companion for the small intentions people lose while switching tasks. Designed for students, families and anyone who wants to remember an errand, a promise or a change of plans. Studio1 Buildathon 2026, Path 1, PS-06 Open Innovation.
+
+## Try it on Windows x64
+
+With the project already built, double-click **Open PEEP.cmd**. For a fresh checkout use Node 24, npm and Windows with the .NET Framework 4.x desktop speech components. Install an English Windows speech recognizer for voice.
+
+```powershell
+npm ci
+node node_modules/electron/install.js
+Copy-Item .env.example .env
+# Fill in the local .env before launching
+npm start
+```
+
+Use your own Geniffy key and an OpenAI key for the configured model. A compatible HTTPS endpoint must support strict JSON schema, chat completions and temperature zero. API usage may cost money. Restart after changing credentials. Without credentials, local typed timers still work. The app normally launches in the tray. Use the tray menu to quit fully.
+
+| Gesture | Result |
+| --- | --- |
+| Hold Ctrl + Space | Speak once the top-center mascot appears. Release either key to process. A clear new note saves automatically. “Okay, done, bye” dismisses. |
+| Ctrl + Shift + Space | Open the full composer. Press Enter to send. The microphone button asks you to review before sending. |
+| Escape | Hide the full view. Pending confirmations remain available. |
+| Tray | Open PEEP, Upcoming reminders, Memories, Settings or Quit. |
+
+Settings lets you change the hold chord to Ctrl plus a function key, adjust the full shortcut, turn on spoken save confirmations or disable cloud memory. Some keyboard layouts reserve Ctrl + Space. Windows does not generally expose Fn as a shortcut. See [Microsoft’s keyboard guidance](https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager). No registration outside PEEP is needed. The app must be running.
+
+The quick wave uses actual audio levels. A low-confidence transcript opens for review. Clear short answers are shown briefly. Edits, deletions, schedules, conflicts and long responses use the detailed view. Acknowledgement means Geniffy accepted a source. Check **Memories → Recent sources** for actual learning status. Refresh to see updates. Only an explicit later PEEP turn can trigger a contextual reminder. There is no screen, location or background microphone monitoring.
+
+## Where Geniffy is used
+
+- [Profile and recall](src/memory.ts) binds the official SDK to a random per-installation space. The same local queue file retains that ID after restart. Every AI turn starts with a briefing, a search and recent facts. The app has no local searchable notebook.
+- [Assistant](src/assistant.ts) checks real IDs and handles add, source readiness, targeted correction, forget, note replacement and schedule changes. A note can yield many facts. App-owned lists and meetings use external IDs for whole-source updates. Review the complete replacement before confirming. Keep unrelated lists in separate notes. Forget removes the selected fact and cancels linked alerts. Other facts and the original source may remain.
+- [AI adapter](src/ai.ts) sends the submitted text, briefing and selected facts to the configured model. A separate relevance check compares the new utterance to each eligible learned condition retrieved from Geniffy. Zod constrains responses. Only main-process code can execute an action.
+- [Queue](src/runtime.ts) stores times, revisions, delivery status and minimal display data in a per-user atomic JSON file. The main process checks every 500 ms, on startup and on resume. Matching start times prompt a choice. Durations are outside this parser. Specify the date and AM or PM. Meetings default to a ten-minute lead. The confirmation offers an at-start alternative.
+- [Windows shell](src/main.ts), [isolated preload](src/preload.ts), [quick mode](src/quick.ts), [local speech](native/PeepVoice.cs) and [React overlay](src/ui.tsx) keep credentials and disk access outside the renderer. The speech helper checks only the registered chord during capture and stops after 30 seconds. No recording is written. Speech recognition is local. Submitted **text** goes to the configured services.
+- [Codex MCP evidence](docs/mcp.md) and [filtered real briefing output](docs/mcp-recall.json) document separate project memory. This does not supply app credentials. See the [SDK](https://docs.geniffy.com/sdks/typescript), [MCP tools](https://docs.geniffy.com/mcp/tools) and [correction semantics](https://docs.geniffy.com/correct-and-forget).
+
+## Limits and recovery
+
+This is a single-user BYOK prototype. The local queue and history are plaintext in Electron userData under the Windows profile. Treat them as private. Do not share .env, test directories or local profile files. Do not delete the queue to reset memory, as that breaks the link to the existing remote profile. There is no full account erase UI.
+
+Existing alarms can fire offline. Memory-off mode blocks personal recall and creates explicitly local timers. An online service error is surfaced. Check Memories before retrying an uncertain save. Remote edits occur before local replacement. Network failure usually leaves the previous schedule in place. A crash or disk failure between the two can require manual reconciliation. Review both Upcoming and Memories after an interrupted edit.
+
+Late alarms are shown once on return, without expiration. No wake-from-sleep or powered-off guarantee. Locked sessions defer new delivery. A showing attempt is persisted before presentation, then acknowledged after render. An interrupted attempt can replay on restart. Done completes the alert, Dismiss acknowledges it, Snooze sets a new five-minute due time. A delivered context alert can be re-armed under Upcoming. Recall is bounded to recent facts and search matches. Semantics, speech accuracy and learning latency vary. Use typed input if Windows dictation is unavailable. No medical or safety-critical use.
+
+## Checks and release
+
+```powershell
+npm test
+npm run smoke
+npm run proof
+npm run live
+node --import tsx tests/speech-live.ts
+npm run package:win
+```
+
+Quit other PEEP instances before desktop tests so Windows can register the shortcuts. Smoke launches a separate local test profile and takes about 80 seconds. Proof, live and speech-live use real services with synthetic data and attempt cleanup in fresh spaces. [Proof](tests/proof.ts) relaunches Node before search. [Live](tests/live.ts) exercises the grocery, context and meeting flows. [Desktop](tests/desktop.spec.ts) checks the Windows UI and speech helper. [Demo script and release checklist](docs/demo.md) include the video instructions.
+
+The portable package is unsigned. Keep its folder intact, copy .env.example to .env next to PEEP.exe on your device and enter your own keys, or supply them in the process environment. Never redistribute the configured folder. Build from a clean checkout for release. The original code's public license awaits owner approval. Third-party packages keep their own licenses.
+

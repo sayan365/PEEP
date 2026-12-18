@@ -4,11 +4,13 @@
   "private": true,
   "main": "out/main.js",
   "scripts": {
-    "build": "tsc --noEmit && vite build --base ./ && esbuild src/main.ts src/preload.ts --bundle --platform=node --external:electron --outdir=out",
+    "build": "tsc --noEmit && vite build --base ./ && esbuild src/main.ts src/preload.ts --bundle --platform=node --external:electron --outdir=out && node scripts/voice.cjs",
     "start": "npm run build && electron .",
     "test": "tsx --test tests/*.test.ts",
     "proof": "tsx tests/proof.ts",
-    "smoke": "npm run build && playwright test"
+    "smoke": "npm run build && playwright test",
+    "live": "tsx tests/live.ts",
+    "package:win": "npm run build && node scripts/package.cjs"
   },
   "dependencies": {
     "chrono-node": "^2.10.3",

@@ -1,0 +1,63 @@
+{
+  "project": "PEEP",
+  "tool": "briefing",
+  "cue": "Windows execution queue and shortcuts",
+  "memories": [
+    {
+      "id": "memory:28259",
+      "text": "PEEP desktop MVP uses an atomic local execution queue for Windows reminders.",
+      "status": "current",
+      "learned_at": "2026-12-18T09:24:12.958804+00:00",
+      "source": "source:e9c926b351cd488a808f455878f7004b"
+    },
+    {
+      "id": "memory:28611",
+      "text": "In PEEP Windows MVP, Ctrl+Shift+Space opens the detailed view.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28610",
+      "text": "The PEEP Windows MVP quick capture default is Ctrl+Space held to speak.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28616",
+      "text": "Windows installed speech recognized a synthetic sample.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28617",
+      "text": "Physical microphone accuracy for PEEP Windows MVP remains unverified.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28618",
+      "text": "PEEP Windows MVP publication is kept local pending owner permission.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28612",
+      "text": "The Geniffy SDK proof passed fresh-process retrieval.",
+      "status": "current",
+      "learned_at": "2026-12-18T10:37:41.127816+00:00",
+      "source": "source:ffe97dc348ad488192da1b334da57101"
+    },
+    {
+      "id": "memory:28258",
+      "text": "PEEP desktop MVP uses Geniffy profile spaces for personal memory.",
+      "status": "current",
+      "learned_at": "2026-12-18T09:24:12.958804+00:00",
+      "source": "source:e9c926b351cd488a808f455878f7004b"
+    }
+  ]
+}

@@ -6,5 +6,7 @@ out/
 .mcp-types/
 *.log
 .test*/
+.test-*.png
+PEEP_Master_PRD_for_Codex.md
 release/
 
