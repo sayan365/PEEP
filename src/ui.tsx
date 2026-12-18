@@ -14,6 +14,7 @@ import {
 import type { Request, Card } from "./assistant";
 import type { Job } from "./runtime";
 import type { Fact } from "./memory";
+import type { VoiceLanguage } from "./whisper";
 import "./style.css";
 import { chime } from "./chime";
 type QuickEvent = {
@@ -27,6 +28,7 @@ type QuickEvent = {
 };
 type State = {
   quick: number;
+  voiceLanguage: VoiceLanguage;
   spoken: boolean;
   chime: boolean;
   jobs: Job[];
@@ -70,6 +72,7 @@ function App() {
   const input = useRef<HTMLInputElement>(null),
     panel = useRef<HTMLElement>(null);
   const [quick, setQuick] = useState(0),
+    [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage>("auto"),
     [sound, setSound] = useState(true),
     [spoken, setSpoken] = useState(false);
   const playChime = () =>
@@ -89,6 +92,7 @@ function App() {
     if (p === "settings") {
       key(s.shortcut);
       setQuick(s.quick);
+      setVoiceLanguage(s.voiceLanguage);
       setSpoken(s.spoken);
       setSound(s.chime);
       toggle(s.enabled);
@@ -420,6 +424,20 @@ function App() {
               </select>
             </label>
             <label>
+              Speech language
+              <select
+                value={voiceLanguage}
+                onChange={(e) =>
+                  setVoiceLanguage(e.target.value as VoiceLanguage)
+                }
+              >
+                <option value="auto">Auto-detect</option>
+                <option value="en">English</option>
+                <option value="bn">বাংলা · Bengali</option>
+                <option value="hi">हिन्दी · Hindi</option>
+              </select>
+            </label>
+            <label>
               <input
                 type="checkbox"
                 checked={spoken}
@@ -456,9 +474,9 @@ function App() {
               conversations.
             </p>
             <p>
-              Whisper transcribes English on this device. Hold to speak and
-              release to save a clear note. If speech is unclear, the mascot
-              asks you to repeat it.
+              Whisper transcribes on this device. Auto-detect picks a language
+              for each recording. Choose a language if short or mixed speech is
+              hard to recognize.
             </p>
             <button
               onClick={() =>
@@ -467,6 +485,7 @@ function App() {
                   shortcut,
                   enabled,
                   quick,
+                  voiceLanguage,
                   spoken,
                   chime: sound,
                 })

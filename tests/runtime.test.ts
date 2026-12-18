@@ -354,3 +354,38 @@ test("shopping note retains who made the request", () => {
     "Mom asked me to buy rice and tea.",
   );
 });
+
+test("Bengali, Hindi and Hinglish times use the same schedule validation", () => {
+  const date = (input: string) => new Date(schedule(input, start).event);
+  for (const text of [
+    "কাল সকাল দশটায় মনে করিয়ে দিও",
+    "कल सुबह १० बजे याद दिलाना",
+    "kal subah 10 baje yaad dilana",
+  ]) {
+    assert.equal(date(text).getTime(), new Date(2026, 11, 19, 10).getTime());
+  }
+  for (const text of [
+    "পাঁচ মিনিট পরে মনে করিয়ে দিও",
+    "पाँच मिनट बाद याद दिलाना",
+    "5 minute baad yaad dilana",
+  ]) {
+    assert.equal(date(text).getTime(), start + 5 * 60000);
+  }
+  assert.throws(() => schedule("কাল দশটায় মনে করিয়ে দিও", start));
+  assert.throws(() => schedule("আজ সকাল সাতটায় মনে করিয়ে দিও", start), /past/);
+});
+test("local speech confidence counts non-Latin letters and localized capture keeps meaning", () => {
+  for (const text of ["দুইটা লেবু", "दो नींबू"]) {
+    const output = JSON.stringify({
+      transcription: [{ text, tokens: [{ text, p: 0.9 }] }],
+    });
+    assert.deepEqual(parseTranscript(output), { text, uncertain: false });
+  }
+  assert.equal(
+    cleanNote("মনে রেখো আমাকে দুইটা লেবু কিনতে হবে", {
+      kind: "shopping",
+      parts: ["দুইটা লেবু"],
+    }),
+    "দুইটা লেবু কিনতে হবে।",
+  );
+});

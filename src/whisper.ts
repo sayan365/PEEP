@@ -1,6 +1,10 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { Notice } from "./memory";
+
+export const voiceLanguages = ["auto", "en", "bn", "hi"] as const;
+export type VoiceLanguage = (typeof voiceLanguages)[number];
 
 // whisper-cli accepts WAV on stdin. Pad the edges so the last word has a tail.
 export function wav(pcm: Buffer) {
@@ -31,7 +35,10 @@ export function parseTranscript(output: string) {
     .trim();
   const tokens = segments
     .flatMap((s) => s.tokens)
-    .filter((t) => !t.text.startsWith("[_") && /[a-z0-9]/i.test(t.text));
+    .filter(
+      (t) =>
+        !t.text.startsWith("[_") && /[\p{L}\p{M}\p{N}\uFFFD]/u.test(t.text),
+    );
   const confidence =
     tokens.reduce((sum, t) => sum + t.p, 0) / Math.max(tokens.length, 1);
   if (
@@ -47,17 +54,24 @@ export function parseTranscript(output: string) {
 }
 export function transcribe(
   base64: string,
+  language: VoiceLanguage = "auto",
 ): Promise<ReturnType<typeof parseTranscript>> {
   const root = join(__dirname, "../whisper");
+  const model = join(
+    root,
+    language === "en" && existsSync(join(root, "ggml-small.en-q5_1.bin"))
+      ? "ggml-small.en-q5_1.bin"
+      : "ggml-small-q5_1.bin",
+  );
   const input = wav(Buffer.from(base64, "base64"));
   return new Promise((resolve, reject) => {
     const proc = spawn(
       join(root, "Release/whisper-cli.exe"),
       [
         "-m",
-        join(root, "ggml-small.en-q5_1.bin"),
+        model,
         "-l",
-        "en",
+        language,
         "-ojf",
         "-of",
         "-",
@@ -72,7 +86,7 @@ export function transcribe(
       ],
       {
         windowsHide: true,
-        timeout: 35000,
+        timeout: 60000,
         env: { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP },
       },
     );

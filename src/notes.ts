@@ -8,7 +8,8 @@ export type Note = z.infer<typeof capture>;
 const normalize = (s: string) =>
   s
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 
 // Persist only passages attributable to this turn. Never import facts from
@@ -51,8 +52,16 @@ export function cleanNote(input: string, note: Note | null) {
   )
     return;
   if (note.kind === "shopping") {
-    if (!/\b(buy|purchase|pick up|get|groceries|shopping)\b/i.test(input))
+    if (
+      !/\b(buy|purchase|pick up|get|groceries|shopping|kharid\w*|khareed\w*|kinte|kinbo)\b|কিন|বাজার|खरीद|लेना/i.test(
+        input,
+      )
+    )
       return;
+    if (/\p{Script=Bengali}/u.test(input))
+      return new Intl.ListFormat("bn").format(parts) + " কিনতে হবে।";
+    if (/\p{Script=Devanagari}/u.test(input))
+      return new Intl.ListFormat("hi").format(parts) + " खरीदना है।";
     return (
       "I need to buy " +
       new Intl.ListFormat("en", { type: "conjunction" }).format(parts) +

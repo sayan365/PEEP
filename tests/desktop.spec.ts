@@ -233,3 +233,28 @@ test("quick list is visible without opening the detailed view", async () => {
     await app.close();
   }
 });
+
+test("speech language can be changed from Settings", async () => {
+  const app = await electron.launch({
+    args: [".", "--peep-test", "--background"],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("button", { name: "Settings" }).dispatchEvent("click");
+    const language = page.getByLabel("Speech language");
+    const original = await language.inputValue();
+    await expect(language.locator("option")).toHaveCount(4);
+    const mode = original === "bn" ? "hi" : "bn";
+    await language.selectOption(mode);
+    await page.getByRole("button", { name: "Apply" }).dispatchEvent("click");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async () => (await window.peep.send({ op: "state" })).voiceLanguage,
+        ),
+      )
+      .toBe(mode);
+  } finally {
+    await app.close();
+  }
+});

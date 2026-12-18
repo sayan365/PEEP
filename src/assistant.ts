@@ -14,8 +14,19 @@ import type { Source } from "geniffy";
 import { randomUUID } from "node:crypto";
 import { cleanNote } from "./notes";
 import { changeQuestion, latestChange } from "./changes";
+import { voiceLanguages } from "./whisper";
+import { normalizeVoiceTime } from "./voice-time";
 // Whisper can omit punctuation or transcribe "what I have to buy" verbatim.
 export function shoppingQuestion(input: string) {
+  if (
+    /(?:কী|কি).{0,12}কিন|(?:क्या|kya).{0,20}(?:खरीद|kharid|khareed)/iu.test(
+      input,
+    ) &&
+    !/মনে রেখো|মনে করিয়ে|মনে করিয়ে|যখন|যখনই|মুছে|বদলে|याद रख|याद दिला|हटा|बदल|yaad (?:rakh|dila)/iu.test(
+      input,
+    )
+  )
+    return true;
   return (
     /\b(?:what|which|tell me|read (?:me |out )?|show me|list my|do i (?:need|have)|can you (?:list|recall))\b/i.test(
       input,
@@ -71,6 +82,7 @@ export const request = z.discriminatedUnion("op", [
     op: z.literal("settings"),
     enabled: z.boolean(),
     quick: z.number().int().min(0).max(12),
+    voiceLanguage: z.enum(voiceLanguages).optional(),
     spoken: z.boolean(),
     chime: z.boolean(),
     shortcut: z
@@ -127,7 +139,9 @@ export class Assistant {
       if (
         waiting &&
         start < waiting.until &&
-        /^(?:at |in |tomorrow\b|today\b|on |next |[0-9])/i.test(text)
+        /^(?:at |in |tomorrow\b|today\b|on |next |[0-9])/i.test(
+          normalizeVoiceTime(text),
+        )
       ) {
         try {
           return this.plan({ ...schedule(text), text: waiting.action });
@@ -140,6 +154,7 @@ export class Assistant {
         }
       }
       if (changeQuestion(text)) return await latestChange(this.mem(), text);
+      const localizedTime = normalizeVoiceTime(text) !== text;
       const timed =
         /\b(remind me|meeting|set a timer|alarm|reminder in)\b/i.test(text) &&
         !/\b(next time|whenever|when I|what|where|when is|forget|cancel|did I)\b/i.test(
@@ -148,7 +163,12 @@ export class Assistant {
       const moving = /\b(move|reschedule|shift)\b/i.test(text);
       if (!this.connected || !process.env.OPENAI_API_KEY) {
         if (moving) return this.move(text);
-        if (timed) return this.plan(schedule(text));
+        if (
+          timed ||
+          (localizedTime &&
+            /মনে করিয়ে|মনে করিয়ে|याद दिला|yaad dila/i.test(text))
+        )
+          return this.plan(schedule(text));
         if (/^(remember|next time|whenever|when I)\b/i.test(text)) {
           const context = !/^remember/i.test(text);
           this.mem();

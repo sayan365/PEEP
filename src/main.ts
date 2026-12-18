@@ -65,7 +65,7 @@ function speech() {
       voice = undefined;
       const pcm = text.trim().split(/\r?\n/).at(-1);
       pcm?.startsWith("pcm ")
-        ? transcribe(pcm.slice(4)).then(
+        ? transcribe(pcm.slice(4), bot.q.data.voiceLanguage).then(
             (result) => resolve(result.text),
             reject,
           )
@@ -182,6 +182,7 @@ async function start() {
         ai: !!process.env.OPENAI_API_KEY,
         shortcut: queue.data.shortcut,
         quick: queue.data.quick ?? 0,
+        voiceLanguage: queue.data.voiceLanguage ?? "auto",
         spoken: !!queue.data.spoken,
         chime: queue.data.chime ?? true,
         warning,
@@ -225,6 +226,7 @@ async function start() {
             if (!r.enabled) bot.previous = undefined;
             s.enabled = r.enabled;
             s.quick = r.quick;
+            if (r.voiceLanguage) s.voiceLanguage = r.voiceLanguage;
             s.spoken = r.spoken;
             s.chime = r.chime;
           });

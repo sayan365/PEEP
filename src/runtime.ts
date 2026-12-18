@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import * as chrono from "chrono-node";
 import { Notice } from "./memory";
+import type { VoiceLanguage } from "./whisper";
+import { normalizeVoiceTime } from "./voice-time";
 
 export type Timing = {
   event: number;
@@ -33,6 +35,7 @@ export type State = {
   profile: string;
   shortcut: string;
   quick?: number;
+  voiceLanguage?: VoiceLanguage;
   spoken?: boolean;
   chime?: boolean;
   enabled: boolean;
@@ -50,6 +53,8 @@ export function schedule(
   now = Date.now(),
   prior?: Timing,
 ): Timing {
+  const original = input;
+  input = normalizeVoiceTime(input);
   const leadMatch = input.match(
     /\b(\d+|ten|five|fifteen|twenty|thirty|one|two)\s*(minutes?|mins?|hours?|hrs?)\s*(?:before|early|earlier)\b/i,
   );
@@ -101,7 +106,7 @@ export function schedule(
     );
   const text =
     prior?.text ??
-    (clean
+    ((input === original ? clean : original)
       .replace(d.text, "")
       .replace(/^(?:add another|remind me|set a reminder|set a timer)\b/i, "")
       .replace(/\b(?:at|for)\s*$/i, "")

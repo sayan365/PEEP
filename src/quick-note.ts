@@ -145,10 +145,13 @@ export function preview(card: Card, shortcut: string) {
     items.some((i) => i.length > 34) ||
     card.message.length > 220 ||
     !!card.alerts?.length;
+  const listTitle = /\p{Script=Bengali}/u.test(card.message)
+    ? new Intl.NumberFormat("bn").format(count) + "টি জিনিস"
+    : /\p{Script=Devanagari}/u.test(card.message)
+      ? new Intl.NumberFormat("hi").format(count) + " चीज़ें"
+      : count + " " + (count === 1 ? "item" : "items");
   return {
-    message: count
-      ? count + " " + (count === 1 ? "item" : "items")
-      : cut(card.message, 220),
+    message: count ? listTitle : cut(card.message, 220),
     items: items.slice(0, limit).map((i) => cut(i, 34)),
     reminder: card.alerts?.length ? cut(card.alerts[0].note, 105) : undefined,
     hint: more ? "Details · " + shortcut : undefined,

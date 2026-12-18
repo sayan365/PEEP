@@ -197,7 +197,7 @@ export async function setupQuick(
       const turn = epoch;
       let resultText;
       try {
-        resultText = await transcribe(line.slice(4));
+        resultText = await transcribe(line.slice(4), bot.q.data.voiceLanguage);
       } catch {
         if (turn === epoch) finish("No clear speech. Try again.");
         return;
