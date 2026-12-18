@@ -16,7 +16,15 @@ import type { Job } from "./runtime";
 import type { Fact } from "./memory";
 import "./style.css";
 import { chime } from "./chime";
-type QuickEvent = { state: string; message: string; level: number };
+type QuickEvent = {
+  state: string;
+  message: string;
+  level: number;
+  items?: string[];
+  hint?: string;
+  reminder?: string;
+  ack?: { id: string; rev: number };
+};
 type State = {
   quick: number;
   spoken: boolean;
@@ -32,6 +40,8 @@ type Library = { facts: Fact[]; sources: { id: string; status: string }[] };
 declare global {
   interface Window {
     peep: {
+      measure: (width: number, height: number, top: number) => void;
+      shown: (id: string, rev: number) => void;
       quick: (f: (q: QuickEvent) => void) => void;
       review: (f: (r: { text: string; card?: Card }) => void) => void;
       send: (r: Request) => Promise<any>;
@@ -97,7 +107,7 @@ function App() {
   useEffect(() => {
     window.peep.review((r) => {
       setCard(r.card);
-      setText(r.text);
+      if (r.text) setText(r.text);
       setError("");
       setPage("home");
     });
@@ -296,6 +306,12 @@ function App() {
             {card && (
               <div className="answer">
                 {card.message}
+                {card.change && (
+                  <small>
+                    {new Date(card.change.at).toLocaleString()} ·{" "}
+                    {card.change.title} · Source {card.change.source}
+                  </small>
+                )}
                 {card.items?.map((item, i) => (
                   <label key={i}>
                     <input type="checkbox" />
@@ -560,19 +576,36 @@ function Quick() {
     level: 0,
   });
   const [levels, samples] = useState<number[]>(Array(9).fill(0));
-  useEffect(
-    () =>
-      window.peep.quick((e) => {
-        set(e);
-        if (e.state === "listening")
-          samples((values) => [
-            ...values.slice(1),
-            Math.min(1, Math.sqrt(e.level / 65)),
-          ]);
-        if (e.state === "starting") samples(Array(9).fill(0));
-      }),
-    [],
-  );
+  useEffect(() => {
+    if (q.state !== "reply") return;
+    const bubble = document.querySelector<HTMLElement>(".whisper");
+    if (bubble)
+      window.peep.measure(
+        bubble.offsetWidth,
+        bubble.offsetHeight,
+        bubble.offsetTop,
+      );
+  }, [q]);
+  useEffect(() => {
+    if (!q.ack) return;
+    const { id, rev } = q.ack;
+    const timer = setTimeout(() => {
+      if (!document.hidden) window.peep.shown(id, rev);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [q.ack]);
+  useEffect(() => {
+    window.peep.quick((e) => {
+      set(e);
+      if (e.state === "listening")
+        samples((values) => [
+          ...values.slice(1),
+          Math.min(1, Math.sqrt(e.level / 65)),
+        ]);
+      if (e.state === "starting") samples(Array(9).fill(0));
+    });
+    document.body.dataset.quickReady = "true";
+  }, []);
   if (q.state === "idle") return null;
   return (
     <div className={"mini " + q.state} role="status">
@@ -582,7 +615,18 @@ function Quick() {
       </div>
       <strong>peep</strong>
       {q.message ? (
-        <div className="whisper">{q.message}</div>
+        <div className={"whisper" + (q.items?.length ? " list-answer" : "")}>
+          <div>{q.message}</div>
+          {!!q.items?.length && (
+            <ul>
+              {q.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+          {q.reminder && <div className="cue">{q.reminder}</div>}
+          {q.hint && <div className="more">{q.hint}</div>}
+        </div>
       ) : (
         <div className="wave" aria-label={q.state}>
           {levels.map((level, i) => (

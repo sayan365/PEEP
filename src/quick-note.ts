@@ -1,6 +1,8 @@
 import type { Assistant, Card } from "./assistant";
+import { shoppingQuestion } from "./assistant";
 import { Notice } from "./memory";
 import { randomUUID } from "node:crypto";
+import { simpleShopping } from "./notes";
 
 export function explicitNote(text: string) {
   const words = text
@@ -35,9 +37,10 @@ async function captureNote(bot: Assistant, text: string) {
   const externalId = "peep-" + randomUUID();
   bot.busy = true;
   try {
+    await mem.briefing({ cue: text });
     // Recover a lost response by the same key, never by creating another note.
     const src = await mem.memories
-      .add({ text, externalId })
+      .add({ text, externalId, labels: { kind: "shopping" } })
       .catch(async (error) => {
         const existing = await mem.sources
           .get({ externalId })
@@ -47,7 +50,7 @@ async function captureNote(bot: Assistant, text: string) {
       });
     if (!src.id || src.status === "failed")
       throw new Notice("Learning failed. Check Memories.");
-    return { message: "Saved to Geniffy", speak: "saved", source: src.id };
+    return { message: text, speak: "saved", source: src.id };
   } finally {
     bot.busy = false;
   }
@@ -60,13 +63,29 @@ export const closing = (s: string) =>
 export async function quickNote(
   bot: Assistant,
   text: string,
-): Promise<{ message: string; speak?: string; card?: Card; source?: string }> {
-  if (closing(text)) return { message: "" };
+): Promise<{
+  message: string;
+  speak?: string;
+  card?: Card;
+  answer?: Card;
+  source?: string;
+}> {
+  if (closing(text)) {
+    bot.previous = undefined;
+    bot.waiting = undefined;
+    return { message: "" };
+  }
+  const simple = simpleShopping(text);
   if (
+    simple &&
     explicitNote(text) &&
+    !shoppingQuestion(text) &&
     !bot.q.data.jobs.some((j) => !j.time && j.status === "pending")
-  )
-    return captureNote(bot, text);
+  ) {
+    bot.waiting = undefined;
+    bot.previous = undefined;
+    return captureNote(bot, simple);
+  }
   const card = await bot.run({ op: "submit", text }, true);
   const choice = card.choices?.[0];
   // A deliberate press authorizes new notes. Edits, deletion and dates still need review.
@@ -77,17 +96,61 @@ export async function quickNote(
     const receipt = await bot.run({ op: "choose", index: 0 });
     if (receipt.source)
       return {
-        message: "Saved to Geniffy",
+        message: receipt.savedNote ?? "Saved to Geniffy",
         speak: "saved",
         source: receipt.source,
       };
   }
-  if (
-    card.choices ||
-    card.alerts?.length ||
-    card.items?.length ||
-    card.message.length > 110
-  )
-    return { message: "", card };
-  return { message: card.message };
+  if (card.choices) return { message: "", card };
+  return { message: card.message, answer: card };
+}
+
+export function readingTime(answer: ReturnType<typeof preview>) {
+  const text = [answer.message, ...answer.items, answer.reminder ?? ""]
+    .join(" ")
+    .trim();
+  return Math.min(
+    24000,
+    Math.max(
+      7000,
+      2500 + text.split(/\s+/).length * 350 + answer.items.length * 900,
+    ),
+  );
+}
+
+export function readingClock(duration: number, start: number) {
+  let last = start,
+    paused = false,
+    remaining = duration;
+  return (now: number, hover: boolean) => {
+    if (!paused) remaining -= now - last;
+    if (paused && !hover) remaining = Math.max(3000, remaining);
+    paused = hover;
+    last = now;
+    return !paused && remaining <= 0;
+  };
+}
+
+export function preview(card: Card, shortcut: string) {
+  const items = [
+    ...new Set((card.items ?? []).map((item) => item.trim()).filter(Boolean)),
+  ];
+  const count = items.length;
+  const limit = card.alerts?.length ? 4 : 7;
+  const cut = (text: string, n: number) =>
+    text.length > n ? text.slice(0, n - 1).trimEnd() + "…" : text;
+  const more =
+    !!card.change ||
+    count > limit ||
+    items.some((i) => i.length > 34) ||
+    card.message.length > 220 ||
+    !!card.alerts?.length;
+  return {
+    message: count
+      ? count + " " + (count === 1 ? "item" : "items")
+      : cut(card.message, 220),
+    items: items.slice(0, limit).map((i) => cut(i, 34)),
+    reminder: card.alerts?.length ? cut(card.alerts[0].note, 105) : undefined,
+    hint: more ? "Details · " + shortcut : undefined,
+  };
 }

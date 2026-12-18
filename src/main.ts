@@ -222,6 +222,7 @@ async function start() {
           }
           queue.edit((s) => {
             s.shortcut = r.shortcut;
+            if (!r.enabled) bot.previous = undefined;
             s.enabled = r.enabled;
             s.quick = r.quick;
             s.spoken = r.spoken;

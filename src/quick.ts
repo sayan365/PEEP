@@ -1,11 +1,18 @@
-import { BrowserWindow, screen, globalShortcut } from "electron";
+import { BrowserWindow, screen, globalShortcut, ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Assistant, Card } from "./assistant";
 
 export const chord = (key: number) => (key ? "Ctrl+F" + key : "Ctrl+Space");
-import { closing, quickNote, saveProblem } from "./quick-note";
+import {
+  closing,
+  quickNote,
+  saveProblem,
+  preview,
+  readingClock,
+  readingTime,
+} from "./quick-note";
 import { transcribe } from "./whisper";
 export async function setupQuick(
   bot: Assistant,
@@ -15,7 +22,7 @@ export async function setupQuick(
 ) {
   const box = new BrowserWindow({
     width: 330,
-    height: 184,
+    height: 440,
     show: false,
     focusable: false,
     frame: false,
@@ -40,6 +47,60 @@ export async function setupQuick(
     timeout: NodeJS.Timeout | undefined,
     epoch = 0;
   let worker = launch();
+  let pending: { id: string; rev: number } | undefined;
+  function acknowledge(
+    event: Electron.IpcMainEvent,
+    id: unknown,
+    rev: unknown,
+  ) {
+    if (
+      event.sender !== box.webContents ||
+      !box.isVisible() ||
+      !pending ||
+      id !== pending.id ||
+      rev !== pending.rev
+    )
+      return;
+    const job = bot.q.data.jobs.find(
+      (j) => j.id === id && j.rev === rev && !j.time && j.status === "showing",
+    );
+    if (job) bot.q.change(job, "delivered");
+    pending = undefined;
+  }
+  ipcMain.on("quick-shown", acknowledge);
+  let size: { width: number; height: number; top: number } | undefined;
+  function measure(
+    event: Electron.IpcMainEvent,
+    width: number,
+    height: number,
+    top: number,
+  ) {
+    if (
+      event.sender === box.webContents &&
+      phase === "reply" &&
+      [width, height, top].every(Number.isFinite)
+    )
+      size = { width, height, top };
+  }
+  ipcMain.on("quick-size", measure);
+  function read(ms: number) {
+    size = undefined;
+    const expired = readingClock(ms, performance.now());
+    function tick() {
+      const p = screen.getCursorScreenPoint(),
+        b = box.getContentBounds();
+      const x = Math.abs(p.x - b.x - b.width / 2),
+        y = p.y - b.y;
+      const hover =
+        !!size &&
+        y >= 0 &&
+        y <= size.top + size.height + 5 &&
+        x <= (y < size.top - 5 ? 42 : size.width / 2 + 5);
+      if (expired(performance.now(), hover)) return hide();
+      timeout = setTimeout(tick, 100);
+    }
+    tick();
+  }
   function launch() {
     const child = spawn(
       join(__dirname, "PeepCapture.exe"),
@@ -147,7 +208,11 @@ export async function setupQuick(
         finish(text, 5000);
         return;
       }
-      if (closing(text)) return hide();
+      if (closing(text)) {
+        bot.previous = undefined;
+        bot.waiting = undefined;
+        return hide();
+      }
       if (uncertain || text.length > 1500) {
         return finish("Not saved. Please repeat more clearly.", 4000);
       }
@@ -159,9 +224,26 @@ export async function setupQuick(
           detail("", result.card);
           return finish("Open " + bot.q.data.shortcut + " to review.", 4500);
         }
+        if (result.answer) {
+          const answer = preview(result.answer, bot.q.data.shortcut);
+          detail("", result.answer);
+          phase = "reply";
+          const alert = result.answer.alerts?.[0];
+          pending = alert ? { id: alert.id, rev: alert.rev } : undefined;
+          box.webContents.send("quick", {
+            state: "reply",
+            level: 0,
+            ...answer,
+            ack: pending,
+          });
+          read(readingTime(answer));
+          return;
+        }
         if (result.speak && bot.q.data.spoken) worker.stdin.write("saved\n");
         finish(
-          result.speak ? "Saved · " + text.slice(0, 80) : result.message,
+          result.speak
+            ? "Saved · " + result.message.slice(0, 160)
+            : result.message,
           result.speak ? 4200 : 5500,
         );
       } catch (error) {
@@ -189,11 +271,15 @@ export async function setupQuick(
     },
     register: (key: number) => globalShortcut.register(chord(key), start),
     cancel: () => {
+      bot.previous = undefined;
+      bot.waiting = undefined;
       epoch++;
       worker.stdin.write("cancel\n");
       hide();
     },
     close: () => {
+      ipcMain.removeListener("quick-shown", acknowledge);
+      ipcMain.removeListener("quick-size", measure);
       clearTimeout(timeout);
       worker.kill();
     },

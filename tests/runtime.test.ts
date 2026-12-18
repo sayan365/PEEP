@@ -208,6 +208,7 @@ test("a lost source receipt reuses the same external id without repeating the wr
     key = "";
   bot.mem = () =>
     ({
+      briefing: async () => "",
       memories: {
         add: async ({ externalId }: { externalId: string }) => {
           attempts++;
@@ -228,4 +229,128 @@ test("a lost source receipt reuses the same external id without repeating the wr
   );
   assert.equal(attempts, 1);
   assert.equal(bot.busy, false);
+});
+import { cleanNote, simpleShopping } from "../src/notes";
+import { shoppingQuestion } from "../src/assistant";
+import { preview } from "../src/quick-note";
+test("quick question combines displayed items and never asks to confirm an answer", async () => {
+  const { q } = setup();
+  const bot = new Assistant(q);
+  bot.run = async (r) => {
+    assert.equal(r.op, "submit");
+    return { message: "Your shopping list", items: ["crayons", "paper"] };
+  };
+  const text = "Hey can you tell me quickly what I have to buy?";
+  assert.ok(shoppingQuestion(text));
+  assert.ok(
+    !shoppingQuestion(
+      "Please save this, I have to buy paper, tell me when I ask",
+    ),
+  );
+  const response = await quickNote(bot, text);
+  assert.ok(response.answer);
+  assert.equal(response.card, undefined);
+  assert.deepEqual(preview(response.answer, q.data.shortcut).items, [
+    "crayons",
+    "paper",
+  ]);
+  assert.equal(response.speak, undefined);
+});
+test("note extraction preserves quantities and rejects unspoken detail", () => {
+  const text = "Hey, save this. I have to buy two notebooks and green pencils.";
+  assert.equal(
+    cleanNote(text, {
+      kind: "shopping",
+      parts: ["two notebooks", "green pencils"],
+    }),
+    "I need to buy two notebooks and green pencils.",
+  );
+  assert.equal(
+    cleanNote(text, { kind: "shopping", parts: ["two notebooks", "milk"] }),
+    undefined,
+  );
+  assert.equal(
+    simpleShopping("Remember I have to buy a red folder."),
+    "I need to buy a red folder.",
+  );
+  assert.equal(
+    simpleShopping("Remember to buy tea, actually coffee instead."),
+    undefined,
+  );
+  assert.equal(
+    cleanNote("Hey save it", { kind: "task", parts: ["it"] }),
+    undefined,
+  );
+});
+test("a second utterance can supply the missing time and still needs confirmation", async () => {
+  const { q } = setup();
+  const bot = new Assistant(q);
+  bot.waiting = { action: "call Sam", until: Date.now() + 60000 };
+  const reply = await quickNote(bot, "In ten minutes.");
+  assert.match(reply.card?.message ?? "", /call Sam/);
+  assert.equal(q.data.jobs.length, 0);
+});
+
+import { readingClock, readingTime } from "../src/quick-note";
+import { changeQuestion, latestChange } from "../src/changes";
+test("reading pauses while hovering, resumes with grace and honors unused time", () => {
+  const expired = readingClock(7000, 0);
+  assert.equal(expired(6700, true), false);
+  assert.equal(expired(50000, true), false);
+  assert.equal(expired(60000, false), false);
+  assert.equal(expired(62999, false), false);
+  assert.equal(expired(63000, false), true);
+  const early = readingClock(9000, 0);
+  early(1000, true);
+  early(4000, false);
+  assert.equal(early(11999, false), false);
+  assert.equal(early(12000, false), true);
+  assert.equal(readingTime(preview({ message: "605" }, "")), 7000);
+  assert.ok(
+    readingTime(
+      preview(
+        {
+          message: "",
+          items: ["two apples", "three pears", "a blue book", "two pencils"],
+        },
+        "",
+      ),
+    ) > 7000,
+  );
+});
+test("change answer ignores retired descriptions and unrelated replacements", async () => {
+  assert.ok(changeQuestion("What was my previous shopping list?"));
+  assert.ok(!changeQuestion("Remember what changed yesterday"));
+  const row = {
+    kind: "memory",
+    change: "replaced",
+    source: { id: "s" },
+    was: "Buy apples",
+    now: "Buy pears",
+  };
+  const m = {
+    briefing: async () => "",
+    changes: async ({ since }: { since: number }) =>
+      since
+        ? {
+            changes: [
+              { ...row, now: "Previously buy apples" },
+              { ...row, was: "Old meeting", now: "New meeting" },
+            ],
+            more: false,
+          }
+        : { changes: [row], more: true, cursor: 1 },
+  };
+  const reply = await latestChange(m as any, "what changed on my list?");
+  assert.match(reply.message, /Buy apples .*Buy pears/);
+  assert.equal(reply.change?.source, "s");
+});
+test("shopping note retains who made the request", () => {
+  assert.equal(
+    cleanNote("Hey, Mom asked me to buy rice and tea. Save that.", {
+      kind: "shopping",
+      parts: ["rice", "tea"],
+    }),
+    "Mom asked me to buy rice and tea.",
+  );
 });

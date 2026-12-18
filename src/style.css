@@ -401,3 +401,49 @@ main {
   position: fixed;
   inset: 12px 12px auto;
 }
+.whisper {
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+.list-answer {
+  min-width: 225px;
+  padding: 13px 18px;
+  text-align: left;
+  align-items: stretch;
+}
+.list-answer > div:first-child {
+  color: #d2c4ff;
+  font-size: 12px;
+  font-weight: 650;
+}
+.list-answer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list-answer li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  line-height: 19px;
+}
+.list-answer li::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #bfaaff;
+  transform: translateY(-2px);
+}
+.whisper .more {
+  font-size: 12px;
+  color: #d3cedc;
+}
+.whisper .cue {
+  border-top: 1px solid #ffffff30;
+  padding-top: 7px;
+  color: #e2d7ff;
+}

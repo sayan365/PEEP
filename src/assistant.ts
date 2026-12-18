@@ -12,7 +12,25 @@ import {
 import { decide } from "./ai";
 import type { Source } from "geniffy";
 import { randomUUID } from "node:crypto";
+import { cleanNote } from "./notes";
+import { changeQuestion, latestChange } from "./changes";
+// Whisper can omit punctuation or transcribe "what I have to buy" verbatim.
+export function shoppingQuestion(input: string) {
+  return (
+    /\b(?:what|which|tell me|read (?:me |out )?|show me|list my|do i (?:need|have)|can you (?:list|recall))\b/i.test(
+      input,
+    ) &&
+    /\b(?:buy|shopping list|groceries|grocery list|purchase|pick up)\b/i.test(
+      input,
+    ) &&
+    !/\b(?:remind me|next time|whenever|when I|forget|delete|remove|replace|add to|save|keep this|remember (?:to|that|this|i))\b/i.test(
+      input,
+    )
+  );
+}
 export type Card = {
+  change?: { at: string; source: string; title: string };
+  savedNote?: string;
   message: string;
   items?: string[];
   facts?: Fact[];
@@ -67,6 +85,8 @@ export const request = z.discriminatedUnion("op", [
 export type Request = z.infer<typeof request>;
 type Action = () => Promise<Card>;
 export class Assistant {
+  previous?: { question: string; answer: string; until: number };
+  waiting?: { action: string; until: number };
   actions: Action[] = [];
   busy = false;
   constructor(public q: Queue) {}
@@ -100,6 +120,26 @@ export class Assistant {
       if (r.op !== "submit") throw new Notice("Unsupported request.");
       const start = Date.now(),
         text = r.text;
+      const waiting = this.waiting;
+      const previous = this.previous;
+      this.previous = undefined;
+      this.waiting = undefined;
+      if (
+        waiting &&
+        start < waiting.until &&
+        /^(?:at |in |tomorrow\b|today\b|on |next |[0-9])/i.test(text)
+      ) {
+        try {
+          return this.plan({ ...schedule(text), text: waiting.action });
+        } catch (error) {
+          if (error instanceof Notice) {
+            this.waiting = waiting;
+            return { message: error.message };
+          }
+          throw error;
+        }
+      }
+      if (changeQuestion(text)) return await latestChange(this.mem(), text);
       const timed =
         /\b(remind me|meeting|set a timer|alarm|reminder in)\b/i.test(text) &&
         !/\b(next time|whenever|when I|what|where|when is|forget|cancel|did I)\b/i.test(
@@ -120,7 +160,11 @@ export class Assistant {
         );
       }
       const mem = this.mem();
-      const { briefing, facts } = await recall(mem, text);
+      const shopping = shoppingQuestion(text);
+      const { briefing, facts } = await recall(
+        mem,
+        shopping ? text + " (shopping list, items I still need to buy)" : text,
+      );
       const current = facts.filter((f) => f.status === "current");
       await this.refresh();
       const eligible = candidates(
@@ -133,7 +177,21 @@ export class Assistant {
           note: await mem.sources.text(j.source),
         })),
       );
-      const p = await decide(text, briefing, current, conditions);
+      const p = await decide(
+        text,
+        briefing,
+        current,
+        conditions,
+        shopping,
+        previous && previous.until > start
+          ? { question: previous.question, answer: previous.answer }
+          : undefined,
+      );
+      if (shopping && !["recall", "clarify"].includes(p.intent)) {
+        throw new Notice(
+          "I couldn't verify the list. Ask again or check Memories.",
+        );
+      }
       // A new spoken note sharing a topic is not consent to edit the old one.
       if (
         quickCapture &&
@@ -148,7 +206,18 @@ export class Assistant {
       const target = current.find((f) => f.id === p.target);
       const evidence = current.filter((f) => p.evidence.includes(f.id));
       let card: Card;
-      if ((moving && timed) || p.intent === "move")
+      if (p.intent === "answer") {
+        const reply = p.reply.trim() || "What would you like me to explain?";
+        card = {
+          message:
+            reply.length > 200 ? reply.slice(0, 199).trimEnd() + "…" : reply,
+        };
+        this.previous = {
+          question: text,
+          answer: card.message,
+          until: Date.now() + 120000,
+        };
+      } else if ((moving && timed) || p.intent === "move")
         card = this.move(text, target);
       else if (
         p.intent === "time" ||
@@ -157,9 +226,29 @@ export class Assistant {
             text,
           ) &&
           !["context", "forget", "correct"].includes(p.intent))
-      )
-        card = this.plan(schedule(text));
-      else if (["append", "correct", "forget"].includes(p.intent)) {
+      ) {
+        const action = cleanNote(text, p.note)?.replace(/\.$/, "");
+        try {
+          const timing = schedule(text);
+          card = this.plan(
+            action &&
+              !/\b(?:at|today|tomorrow|before|minutes?|hours?|am|pm)\b/i.test(
+                action,
+              )
+              ? { ...timing, text: action }
+              : timing,
+          );
+        } catch (error) {
+          if (!(error instanceof Notice) || !action) throw error;
+          this.waiting = { action, until: start + 120000 };
+          card = {
+            message:
+              "When should I remind you to " +
+              action +
+              "? Include the day and AM or PM, or say “in 10 minutes”.",
+          };
+        }
+      } else if (["append", "correct", "forget"].includes(p.intent)) {
         if (!target || (p.intent !== "forget" && !p.replacement))
           throw new Notice("Which fact? Choose it in Memories.");
         const original =
@@ -171,9 +260,19 @@ export class Assistant {
           p.intent === "forget" ? undefined : p.replacement!,
           original,
         );
-      } else if (p.intent === "remember" || p.intent === "context")
-        card = this.save(text, p.intent === "context");
-      else if (p.intent === "recall" && !evidence.length)
+      } else if (p.intent === "remember" || p.intent === "context") {
+        const cleaned = cleanNote(text, p.note);
+        if (
+          !cleaned ||
+          !p.note ||
+          (p.intent === "context") !== (p.note.kind === "context")
+        )
+          card = {
+            message:
+              "What exactly should I keep? Please repeat the key details.",
+          };
+        else card = this.save(cleaned, p.intent === "context", p.note.kind);
+      } else if (p.intent === "recall" && !evidence.length)
         card = {
           message:
             "No matching learned facts found. Check Memories for sync status.",
@@ -207,7 +306,7 @@ export class Assistant {
       this.busy = false;
     }
   }
-  save(text: string, context: boolean) {
+  save(text: string, context: boolean, kind = context ? "context" : "fact") {
     return this.ask(
       (context
         ? "Remind only during a later PEEP conversation? "
@@ -218,10 +317,11 @@ export class Assistant {
           async () => {
             const src = await this.mem().memories.add({
               text,
+              labels: { kind },
               externalId: "peep-" + randomUUID(),
             });
             if (context) this.q.put(src.id);
-            return this.receipt(src);
+            return { ...this.receipt(src), savedNote: text };
           },
         ],
       ],

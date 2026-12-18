@@ -190,3 +190,46 @@ test("background launch, resume and unlock restore shortcuts without exposing th
     await app.close();
   }
 });
+test("quick list is visible without opening the detailed view", async () => {
+  const app = await electron.launch({
+    args: [".", "--peep-test", "--background"],
+  });
+  try {
+    await expect
+      .poll(() => app.windows().some((w) => w.url().includes("#quick")))
+      .toBe(true);
+    const box = app.windows().find((w) => w.url().includes("#quick"))!;
+    await box
+      .locator('body[data-quick-ready="true"]')
+      .waitFor({ state: "attached" });
+    const items = [
+      "blue notebook",
+      "green pencil",
+      "yellow umbrella",
+      "red folder",
+    ];
+    await app.evaluate(({ BrowserWindow }, items) => {
+      const mini = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().includes("#quick"),
+      )!;
+      mini.showInactive();
+      mini.webContents.send("quick", {
+        state: "reply",
+        message: "4 items",
+        items,
+        level: 0,
+      });
+    }, items);
+    for (const item of items) await expect(box.getByText(item)).toBeVisible();
+    await box.waitForTimeout(500);
+    await box.screenshot({ path: ".test-shopping.png", omitBackground: true });
+    expect(
+      await app.evaluate(
+        ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length,
+      ),
+    ).toBe(1);
+  } finally {
+    await app.close();
+  }
+});

@@ -30,7 +30,13 @@ Use your own Geniffy key and an OpenAI key for the configured model. A compatibl
 
 Settings lets you change the hold chord to Ctrl plus a function key, adjust the full shortcut, turn on spoken save confirmations or disable cloud memory. Some keyboard layouts reserve Ctrl + Space. Windows does not generally expose Fn as a shortcut. See [Microsoft’s keyboard guidance](https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager). No registration outside PEEP is needed. The app must be running.
 
-The quick wave uses actual audio levels. Direct “Remember to…” notes skip model classification when there are no pending context reminders. The [quick-note handler](src/quick-note.ts) uses a unique external ID to check whether Geniffy accepted a write after a lost response. On a save error, the full composer holds an unsent draft in memory. Open it with the full shortcut and check Memories before retrying. A low-confidence result asks you to try again without sending it. Clear short answers are shown briefly. For edits, deletions, schedules, conflicts and long responses, the compact overlay prompts you to open the full view manually. Release never opens it automatically. Timed reminders have a single soft two-note sound. Preview or mute it under Settings. Acknowledgement means Geniffy accepted a source. Check **Memories → Recent sources** for actual learning status. Refresh to see updates. Only an explicit later PEEP turn can trigger a contextual reminder. There is no screen, location or background microphone monitoring.
+The quick wave uses actual audio levels. Simple “Remember to buy…” notes skip model classification when there are no pending context reminders. The [quick-note handler](src/quick-note.ts) uses a unique external ID to check whether Geniffy accepted a write after a lost response. On a save error, the full composer holds an unsent draft in memory. Open it with the full shortcut and check Memories before retrying. A low-confidence result asks you to try again without sending it. Quick answers stay for 7–24 seconds depending on reading length. Hover over the mascot or answer to pause. Moving away leaves at least three seconds. The overlay lets clicks through. For edits, deletions, schedules and conflicts, the compact overlay prompts you to open the full view manually. Release never opens it automatically. Timed reminders have a single soft two-note sound. Preview or mute it under Settings. Acknowledgement means Geniffy accepted a source. Check **Memories → Recent sources** for actual learning status. Refresh to see updates. Only an explicit later PEEP turn can trigger a contextual reminder. There is no screen, location or background microphone monitoring.
+
+## Quick questions
+
+Try “Hey, save this for me. I have to buy two lemons and rice.” Add a separate shopping note, then ask “What do I have to buy?” The quick view shows up to seven items. Open the full shortcut for longer lists and evidence. “What changed?” reads the latest recorded replacement. See [buildathon evidence and limitations](docs/buildathon.md).
+
+Short questions work with the configured language service and memory enabled. Try “What does map do in JavaScript?” then “Show me a tiny example.” Peep includes the previous general exchange in the next model request for up to two minutes. It does not save chat as notebook entries. It cannot see your screen. General answers use a model without live search or a code runner.
 
 ## Where Geniffy is used
 
@@ -57,6 +63,9 @@ npm run smoke
 npm run proof
 npm run live
 node --import tsx tests/speech-live.ts
+node --import tsx tests/natural.ts
+node --import tsx tests/changes.ts
+node --import tsx tests/chat.ts
 npm run package:win
 ```
 
