@@ -9,7 +9,8 @@ import {
   powerMonitor,
   screen,
 } from "electron";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { config } from "dotenv";
 import { Assistant, request } from "./assistant";
@@ -19,6 +20,7 @@ import { setupQuick, chord } from "./quick";
 import { transcribe } from "./whisper";
 
 const testing = process.argv.includes("--peep-test");
+const background = process.argv.includes("--background");
 if (testing) {
   app.setPath("userData", join(process.cwd(), ".test-desktop"));
   delete process.env.GENIFFY_API_KEY;
@@ -26,15 +28,13 @@ if (testing) {
 } else {
   if (process.argv.includes("--demo-profile"))
     app.setPath("userData", join(process.cwd(), ".test-recording"));
-  config({
-    quiet: true,
-    path: join(
-      app.isPackaged
-        ? app.getPath("exe").replace(/[\\/][^\\/]+$/, "")
-        : process.cwd(),
-      ".env",
-    ),
-  });
+  const base = app.isPackaged ? dirname(app.getPath("exe")) : process.cwd();
+  const pointer = join(base, "peep-config-path.txt");
+  const path =
+    app.isPackaged && existsSync(pointer)
+      ? readFileSync(pointer, "utf8").trim()
+      : join(base, ".env");
+  config({ quiet: true, path });
 }
 let win: BrowserWindow,
   tray: Tray,
@@ -288,15 +288,34 @@ async function start() {
     ]),
   );
   tray.on("click", () => show());
-  if (!register(queue.data.shortcut)) {
-    warning = "Shortcut busy. Choose a different shortcut in Settings.";
-    show("settings");
+  function bindShortcuts() {
+    const full = queue.data.shortcut,
+      key = queue.data.quick ?? 0;
+    const ok = globalShortcut.isRegistered(full) || register(full);
+    const hold = globalShortcut.isRegistered(chord(key)) || quick.register(key);
+    warning =
+      ok && hold
+        ? ""
+        : "Shortcut unavailable. Choose a different shortcut in Settings.";
+    tray.setToolTip(warning || "PEEP · Your second memory");
   }
-  if (!quick.register(queue.data.quick ?? 0)) {
-    warning += " Hold shortcut unavailable. Choose another in Settings.";
-    show("settings");
+  bindShortcuts();
+  if (warning && !background) show("settings");
+  let retry: NodeJS.Timeout | undefined;
+  function recover() {
+    globalShortcut.unregisterAll();
+    bindShortcuts();
+    clearTimeout(retry);
+    if (warning) retry = setTimeout(bindShortcuts, 2500);
+    quick.recover();
+    tick();
+    void refresh();
   }
-  powerMonitor.on("resume", tick);
+  powerMonitor.on("suspend", () => {
+    quick.cancel();
+    hide();
+  });
+  powerMonitor.on("resume", recover);
   powerMonitor.on("lock-screen", () => {
     locked = true;
     quick.cancel();
@@ -304,18 +323,18 @@ async function start() {
   });
   powerMonitor.on("unlock-screen", () => {
     locked = false;
-    tick();
+    recover();
   });
   setInterval(tick, 500);
   tick();
   setInterval(refresh, 6000);
   void refresh();
-  if (testing || process.argv.includes("--open")) show();
+  if (!background && (testing || process.argv.includes("--open"))) show();
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", () => {
-    if (win) show();
+  app.on("second-instance", (_, argv) => {
+    if (win && !argv.includes("--background")) show();
   });
   app.whenReady().then(start);
 }

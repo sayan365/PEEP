@@ -4,6 +4,10 @@ Your second memory. A Windows tray companion for the small intentions people los
 
 ## Try it on Windows x64
 
+For everyday use, build with `npm run package:win` after setup and run `powershell.exe -NoProfile -File .\scripts\install-windows.ps1`. Quit other PEEP instances first. The installer places PEEP under your local Programs folder, adds **PEEP** to Start and registers a per-user Windows task. It starts quietly on sign-in, unlock and resume, including on battery. It never wakes the computer. Quit ends the current session. Disable the **PEEP -** task for your account in Task Scheduler to stop automatic starts.
+
+The installed app uses your existing profile and points to the original project .env. Keep that file in place. To update, quit PEEP from the tray, rebuild and rerun the installer. Use Start to open the full composer manually.
+
 With the project already built, double-click **Open PEEP.cmd**. For a fresh checkout use Node 24, npm and Windows with the .NET Framework 4.x desktop speech components. Voice uses the local English Whisper small.en model. The setup step downloads the model and the Windows x64 CPU runtime and checks their hashes.
 
 ```powershell

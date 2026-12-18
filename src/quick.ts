@@ -39,19 +39,23 @@ export async function setupQuick(
     ready = false,
     timeout: NodeJS.Timeout | undefined,
     epoch = 0;
-  const worker = spawn(
-    join(__dirname, "PeepCapture.exe"),
-    synthetic ? ["--selftest"] : [],
-    {
-      windowsHide: true,
-      env: {
-        SystemRoot: process.env.SystemRoot,
-        TEMP: process.env.TEMP,
-        USERPROFILE: process.env.USERPROFILE,
-        LOCALAPPDATA: process.env.LOCALAPPDATA,
+  let worker = launch();
+  function launch() {
+    const child = spawn(
+      join(__dirname, "PeepCapture.exe"),
+      synthetic ? ["--selftest"] : [],
+      {
+        windowsHide: true,
+        env: {
+          SystemRoot: process.env.SystemRoot,
+          TEMP: process.env.TEMP,
+          USERPROFILE: process.env.USERPROFILE,
+          LOCALAPPDATA: process.env.LOCALAPPDATA,
+        },
       },
-    },
-  );
+    );
+    return child;
+  }
   const send = (state: string, message = "", level = 0) =>
     box.webContents.send("quick", { state, message, level });
   function hide() {
@@ -95,79 +99,94 @@ export async function setupQuick(
       finish("Try again");
     }, 35000);
   }
-  worker.stdin.on("error", () => {});
-  worker.on("error", () => {
-    ready = false;
-  });
-  worker.on("exit", () => {
-    ready = false;
-    if (phase === "listening" || phase === "starting")
-      finish("Voice unavailable");
-  });
-  createInterface({ input: worker.stdout }).on("line", async (line) => {
-    if (line === "ready") {
-      ready = true;
-      return;
-    }
-    if (synthetic && line === "listening") {
-      phase = "starting";
-      box.showInactive();
-    }
-    if (phase === "idle" || phase === "reply") return;
-    if (line.startsWith("level ")) {
-      if (phase === "listening") send("listening", "", Number(line.slice(6)));
-      return;
-    }
-    if (line === "listening" || line === "processing") {
-      phase = line;
-      send(phase);
-      return;
-    }
-    clearTimeout(timeout);
-    if (line === "empty" || line === "canceled")
-      return finish("Didn’t catch that");
-    if (line === "error") return finish("Check microphone access");
-    if (!line.startsWith("pcm ")) return;
-    const turn = epoch;
-    let resultText;
-    try {
-      resultText = await transcribe(line.slice(4));
-    } catch {
-      if (turn === epoch) finish("No clear speech. Try again.");
-      return;
-    }
-    if (turn !== epoch) return;
-    const { text, uncertain } = resultText;
-    if (synthetic) {
-      finish(text, 5000);
-      return;
-    }
-    if (closing(text)) return hide();
-    if (uncertain || text.length > 1500) {
-      return finish("Not saved. Please repeat more clearly.", 4000);
-    }
-    send("processing", text.slice(0, 90));
-    try {
-      const result = await quickNote(bot, text);
+  function connect() {
+    worker.stdin.on("error", () => {});
+    worker.on("error", () => {
+      ready = false;
+    });
+    worker.on("exit", () => {
+      ready = false;
+      if (phase === "listening" || phase === "starting")
+        finish("Voice unavailable");
+    });
+    createInterface({ input: worker.stdout }).on("line", async (line) => {
+      if (line === "ready") {
+        ready = true;
+        return;
+      }
+      if (synthetic && line === "listening") {
+        phase = "starting";
+        box.showInactive();
+      }
+      if (phase === "idle" || phase === "reply") return;
+      if (line.startsWith("level ")) {
+        if (phase === "listening") send("listening", "", Number(line.slice(6)));
+        return;
+      }
+      if (line === "listening" || line === "processing") {
+        phase = line;
+        send(phase);
+        return;
+      }
+      clearTimeout(timeout);
+      if (line === "empty" || line === "canceled")
+        return finish("Didn’t catch that");
+      if (line === "error") return finish("Check microphone access");
+      if (!line.startsWith("pcm ")) return;
+      const turn = epoch;
+      let resultText;
+      try {
+        resultText = await transcribe(line.slice(4));
+      } catch {
+        if (turn === epoch) finish("No clear speech. Try again.");
+        return;
+      }
       if (turn !== epoch) return;
-      if (result.card) {
-        detail("", result.card);
-        return finish("Open " + bot.q.data.shortcut + " to review.", 4500);
+      const { text, uncertain } = resultText;
+      if (synthetic) {
+        finish(text, 5000);
+        return;
       }
-      if (result.speak && bot.q.data.spoken) worker.stdin.write("saved\n");
-      finish(
-        result.speak ? "Saved · " + text.slice(0, 80) : result.message,
-        result.speak ? 4200 : 5500,
-      );
-    } catch (error) {
-      if (turn === epoch) {
-        const reason = saveProblem(error);
-        detail(text, { message: reason });
-        finish(reason + " Draft in " + bot.q.data.shortcut, 6500);
+      if (closing(text)) return hide();
+      if (uncertain || text.length > 1500) {
+        return finish("Not saved. Please repeat more clearly.", 4000);
       }
-    }
-  });
+      send("processing", text.slice(0, 90));
+      try {
+        const result = await quickNote(bot, text);
+        if (turn !== epoch) return;
+        if (result.card) {
+          detail("", result.card);
+          return finish("Open " + bot.q.data.shortcut + " to review.", 4500);
+        }
+        if (result.speak && bot.q.data.spoken) worker.stdin.write("saved\n");
+        finish(
+          result.speak ? "Saved · " + text.slice(0, 80) : result.message,
+          result.speak ? 4200 : 5500,
+        );
+      } catch (error) {
+        if (turn === epoch) {
+          const reason = saveProblem(error);
+          detail(text, { message: reason });
+          finish(reason + " Draft in " + bot.q.data.shortcut, 6500);
+        }
+      }
+    });
+  }
+  connect();
   return {
+    recover: () => {
+      if (
+        !synthetic &&
+        (worker.exitCode !== null ||
+          worker.signalCode !== null ||
+          worker.stdin.destroyed)
+      ) {
+        ready = false;
+        worker = launch();
+        connect();
+      }
+    },
     register: (key: number) => globalShortcut.register(chord(key), start),
     cancel: () => {
       epoch++;

@@ -153,3 +153,40 @@ test("timed reminders chime once and honor mute", async () => {
     await app.close();
   }
 });
+test("background launch, resume and unlock restore shortcuts without exposing the composer", async () => {
+  const app = await electron.launch({
+    args: [".", "--peep-test", "--background"],
+  });
+  try {
+    await app.firstWindow();
+    const ready = () =>
+      app.evaluate(({ BrowserWindow, globalShortcut }) => ({
+        visible: BrowserWindow.getAllWindows().some((w) => w.isVisible()),
+        full: globalShortcut.isRegistered("Ctrl+Shift+Space"),
+        hold: globalShortcut.isRegistered("Ctrl+Space"),
+      }));
+    const expected = { visible: false, full: true, hold: true };
+    await expect.poll(ready).toEqual(expected);
+    await app.evaluate(({ powerMonitor, globalShortcut, app }) => {
+      powerMonitor.emit("suspend");
+      globalShortcut.unregisterAll();
+      powerMonitor.emit("resume");
+      app.emit(
+        "second-instance",
+        {} as any,
+        ["PEEP.exe", "--background"],
+        "",
+        {},
+      );
+    });
+    await expect.poll(ready).toEqual(expected);
+    await app.evaluate(({ powerMonitor, globalShortcut }) => {
+      powerMonitor.emit("lock-screen");
+      globalShortcut.unregisterAll();
+      powerMonitor.emit("unlock-screen");
+    });
+    await expect.poll(ready).toEqual(expected);
+  } finally {
+    await app.close();
+  }
+});
