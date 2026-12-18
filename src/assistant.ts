@@ -6,6 +6,7 @@ import {
   describe,
   active,
   candidates,
+  stamp,
   type Timing,
   type Job,
 } from "./runtime";
@@ -16,6 +17,11 @@ import { cleanNote } from "./notes";
 import { changeQuestion, latestChange } from "./changes";
 import { voiceLanguages } from "./whisper";
 import { normalizeVoiceTime } from "./voice-time";
+import {
+  reminderOverview,
+  reminderEdit,
+  reminderLabelMatches,
+} from "./reminder-request";
 // Whisper can omit punctuation or transcribe "what I have to buy" verbatim.
 export function shoppingQuestion(input: string) {
   if (
@@ -40,6 +46,7 @@ export function shoppingQuestion(input: string) {
   );
 }
 export type Card = {
+  listTitle?: string;
   change?: { at: string; source: string; title: string };
   savedNote?: string;
   message: string;
@@ -98,6 +105,8 @@ export const request = z.discriminatedUnion("op", [
 export type Request = z.infer<typeof request>;
 type Action = () => Promise<Card>;
 export class Assistant {
+  reminderFocus?: { id: string; until: number; awaitingTime?: boolean };
+  noteFocus?: { sources: string[]; until: number };
   previous?: { question: string; answer: string; until: number };
   waiting?: ({ action: string } | { timeRequest: string }) & { until: number };
   actions: Action[] = [];
@@ -178,6 +187,30 @@ export class Assistant {
         }
       }
       if (changeQuestion(text)) return await latestChange(this.mem(), text);
+      const overview = reminderOverview(text);
+      if (overview) return this.reminders(overview);
+      const edit = reminderEdit(text);
+      if (
+        edit &&
+        (!edit.pronoun ||
+          !this.noteFocus ||
+          this.noteFocus.until <= start ||
+          (this.reminderFocus?.until ?? 0) > this.noteFocus.until)
+      )
+        return this.editReminder(edit);
+      if (
+        this.reminderFocus?.until &&
+        this.reminderFocus.until > start &&
+        /^(?:at |in |tomorrow\b|today\b|on |next |after )/i.test(
+          normalizeVoiceTime(text),
+        )
+      ) {
+        const focused = this.timedJobs().find(
+          (job) => job.id === this.reminderFocus?.id,
+        );
+        if (focused && this.reminderFocus.awaitingTime)
+          return this.plan(schedule(text, start, focused.time), focused);
+      }
       const localizedTime = normalizeVoiceTime(text) !== text;
       const timed =
         /\b(remind me|meeting|set a timer|alarm|reminder in)\b/i.test(text) &&
@@ -228,6 +261,20 @@ export class Assistant {
         shopping ? text + " (shopping list, items I still need to buy)" : text,
       );
       const current = facts.filter((f) => f.status === "current");
+      const followNote =
+        /\b(?:it|(?:this|that|the same|last) (?:note|list))\b/i.test(text) &&
+        /\b(?:add|append|replace|change|correct|update|forget|remove)\b/i.test(
+          text,
+        );
+      const recentSources =
+        followNote && this.noteFocus && this.noteFocus.until > start
+          ? this.noteFocus.sources
+          : [];
+      const referencedNote =
+        recentSources.length === 1 &&
+        current.some((f) => f.source === recentSources[0])
+          ? await mem.sources.text(recentSources[0])
+          : undefined;
       await this.refresh();
       const eligible = candidates(
         this.q.data.jobs,
@@ -249,6 +296,8 @@ export class Assistant {
           ? { question: previous.question, answer: previous.answer }
           : undefined,
         this.q.data.hindiScript ?? "latin",
+        recentSources,
+        referencedNote,
       );
       if (shopping && !["recall", "clarify"].includes(p.intent)) {
         throw new Notice(
@@ -269,6 +318,11 @@ export class Assistant {
       const target = current.find((f) => f.id === p.target);
       const evidence = current.filter((f) => p.evidence.includes(f.id));
       let card: Card;
+      if (followNote && p.intent === "remember")
+        return {
+          message:
+            "Which note should I update? Name it or choose it in Memories.",
+        };
       if (p.intent === "answer") {
         const reply = p.reply.trim() || "What would you like me to explain?";
         card = {
@@ -312,11 +366,22 @@ export class Assistant {
           };
         }
       } else if (["append", "correct", "forget"].includes(p.intent)) {
+        if (recentSources.length > 1)
+          throw new Notice(
+            "That answer used several notes. Name the note or item you want to change.",
+          );
+        if (recentSources.length === 1 && target?.source !== recentSources[0])
+          throw new Notice(
+            "I couldn’t verify the note you meant. Name it or select it under Memories.",
+          );
         if (!target || (p.intent !== "forget" && !p.replacement))
           throw new Notice("Which fact? Choose it in Memories.");
+        const wholeNote =
+          p.intent === "append" ||
+          (p.intent === "correct" && /\blist\b/i.test(text));
         const original =
-          p.intent === "append" && target.source
-            ? await mem.sources.text(target.source)
+          wholeNote && target.source
+            ? (referencedNote ?? (await mem.sources.text(target.source)))
             : undefined;
         card = this.modify(
           target,
@@ -345,6 +410,8 @@ export class Assistant {
           message: p.reply || "What would you like to do?",
           items: p.items,
         };
+      if (p.intent === "recall" && evidence.length)
+        this.focusNote(evidence.map((f) => f.source));
       const alerts: NonNullable<Card["alerts"]> = [];
       if (["answer", "recall", "remember", "clarify"].includes(p.intent)) {
         for (const j of eligible) {
@@ -391,10 +458,17 @@ export class Assistant {
     );
   }
   receipt(src: Source): Card {
+    this.focusNote([src.id]);
     return {
       message: "Geniffy received the note. Check Memories for learning status.",
       source: src.id,
       auto: true,
+    };
+  }
+  focusNote(sources: string[]) {
+    this.noteFocus = {
+      sources: [...new Set(sources.filter(Boolean))],
+      until: Date.now() + 120_000,
     };
   }
   modify(f: Fact, text?: string, original?: string) {
@@ -454,7 +528,7 @@ export class Assistant {
     );
   }
   move(text: string, target?: Fact) {
-    const jobs = this.q.data.jobs.filter((j) => j.time && active(j));
+    const jobs = this.timedJobs();
     const matches = jobs.filter(
       (j) => target?.source && j.source === target.source,
     );
@@ -467,6 +541,85 @@ export class Assistant {
       list.map((j) => [describe(j.time!), async () => choose(j)]),
     );
   }
+  timedJobs() {
+    return this.q.data.jobs.filter(
+      (job): job is Job & { time: Timing } => !!job.time && active(job),
+    );
+  }
+  reminders(overview: "count" | "list"): Card {
+    const timed = this.timedJobs().sort((a, b) => a.time.due - b.time.due);
+    const contextual = this.q.data.jobs.filter(
+      (job) => !job.time && active(job),
+    ).length;
+    const total = timed.length + contextual;
+    if (timed.length === 1)
+      this.reminderFocus = { id: timed[0].id, until: Date.now() + 120_000 };
+    const message = total
+      ? `You have ${total} active ${total === 1 ? "reminder" : "reminders"}.` +
+        (contextual
+          ? ` ${timed.length} timed and ${contextual} triggered by conversation.`
+          : "")
+      : "You have no active reminders.";
+    return {
+      message,
+      listTitle: message,
+      items:
+        overview === "list"
+          ? [
+              ...timed.map(
+                (job) => `${job.time.text} · ${stamp(job.time.due)}`,
+              ),
+              ...(contextual
+                ? [`${contextual} conversation-triggered · Upcoming`]
+                : []),
+            ]
+          : undefined,
+    };
+  }
+  async editReminder(
+    edit: NonNullable<ReturnType<typeof reminderEdit>>,
+  ): Promise<Card> {
+    const jobs = this.timedJobs();
+    if (!jobs.length)
+      return { message: "You have no active timed reminders to change." };
+    const focused =
+      this.reminderFocus && this.reminderFocus.until > Date.now()
+        ? jobs.find((job) => job.id === this.reminderFocus?.id)
+        : undefined;
+    const matches =
+      edit.label && edit.label !== "meeting"
+        ? jobs.filter((job) => reminderLabelMatches(edit.label, job.time.text))
+        : edit.latest
+          ? jobs
+              .slice()
+              .sort((a, b) => b.created - a.created)
+              .slice(0, 1)
+          : focused
+            ? [focused]
+            : jobs;
+    if (!matches.length)
+      return {
+        message: `I couldn’t find an active reminder for “${edit.label}”. Ask what reminders you have.`,
+      };
+    const choose = async (job: (typeof jobs)[number]) => {
+      this.q.get(job.id, job.rev);
+      this.reminderFocus = { id: job.id, until: Date.now() + 120_000 };
+      if (edit.title) return this.plan({ ...job.time, text: edit.title }, job);
+      if (edit.time)
+        return this.plan(schedule(edit.time, Date.now(), job.time), job);
+      this.reminderFocus.awaitingTime = true;
+      return {
+        message: `When should I move “${job.time.text}” to? Include AM or PM.`,
+      };
+    };
+    if (matches.length === 1) return choose(matches[0]);
+    return this.ask(
+      "Which reminder should I change?",
+      matches
+        .slice(0, 25)
+        .map((job) => [describe(job.time), () => choose(job)]),
+    );
+  }
   plan(t: Timing, old?: Job): Card {
     const conflicts = this.q.conflicts(t, old);
     const options: [string, Action][] = [];
@@ -477,7 +630,13 @@ export class Assistant {
           async () => this.commit(t, other),
         ]);
     options.push([
-      old ? "Move reminder" : conflicts.length ? "Add separately" : "Schedule",
+      old
+        ? old.time?.text !== t.text
+          ? "Update reminder"
+          : "Move reminder"
+        : conflicts.length
+          ? "Add separately"
+          : "Schedule",
       async () => this.commit(t, old),
     ]);
     if (t.lead)
@@ -491,7 +650,11 @@ export class Assistant {
           conflicts.map((x) => x.time!.text).join(", ") +
           ". "
         : "") +
-        (old ? "Move from " + describe(old.time!) + " to " : "") +
+        (old
+          ? (old.time?.text !== t.text ? "Update " : "Move from ") +
+            describe(old.time!) +
+            " to "
+          : "") +
         describe(t) +
         (!this.connected || (old && !old.source) ? " · local only" : ""),
       options,
@@ -508,7 +671,7 @@ export class Assistant {
         (m) => m.source?.id === old.source && m.status === "current",
       );
       const record = await mem.sources.get(old.source);
-      if (matches.length && record.external_id?.startsWith("peep-time-")) {
+      if (record.external_id?.startsWith("peep-time-")) {
         source = (
           await mem.memories.add({
             text: describe(t),
@@ -529,7 +692,8 @@ export class Assistant {
           externalId: "peep-time-" + randomUUID(),
         })
       ).id;
-    this.q.put(source, t, old);
+    const job = this.q.put(source, t, old);
+    this.reminderFocus = { id: job.id, until: Date.now() + 120_000 };
     return {
       message:
         "Scheduled · " +

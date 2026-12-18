@@ -50,6 +50,7 @@ async function captureNote(bot: Assistant, text: string) {
       });
     if (!src.id || src.status === "failed")
       throw new Notice("Learning failed. Check Memories.");
+    bot.focusNote([src.id]);
     return { message: text, speak: "saved", source: src.id };
   } finally {
     bot.busy = false;
@@ -161,7 +162,9 @@ export function preview(card: Card, shortcut: string) {
       ? new Intl.NumberFormat("hi").format(count) + " चीज़ें"
       : count + " " + (count === 1 ? "item" : "items");
   return {
-    message: count ? listTitle : cut(card.message, 220),
+    message: count
+      ? cut(card.listTitle ?? listTitle, 220)
+      : cut(card.message, 220),
     items: items.slice(0, limit).map((i) => cut(i, 34)),
     reminder: card.alerts?.length ? cut(card.alerts[0].note, 105) : undefined,
     hint: more ? "Details · " + shortcut : undefined,

@@ -407,3 +407,49 @@ test("local speech confidence counts non-Latin letters and localized capture kee
     "দুইটা লেবু কিনতে হবে।",
   );
 });
+
+test("reminder count reads active jobs, and named changes touch only the confirmed reminder", async () => {
+  const { q } = setup();
+  q.edit((state) => {
+    state.enabled = false;
+  });
+  const a = new Assistant(q);
+  const demo = q.put(
+    "",
+    schedule("Remind me tomorrow at 10 AM to finish the demo video"),
+  );
+  const other = q.put("", schedule("Remind me tomorrow at 11 AM to call Sam"));
+  q.put("context");
+  const count = await quickNote(a, "How many reminders do I have?");
+  assert.match(count.message, /3 active reminders/);
+  const review = await quickNote(
+    a,
+    "Can you reschedule the reminder for the demo video to tomorrow at 2 PM?",
+  );
+  assert.match(review.card?.message ?? "", /demo video/);
+  assert.equal(q.get(demo.id, demo.rev).time?.event, demo.time?.event);
+  await a.run({ op: "choose", index: 0 });
+  assert.equal(q.get(other.id, other.rev).time?.event, other.time?.event);
+  const rename = await quickNote(a, "Change the reminder to record the intro");
+  assert.match(rename.card?.message ?? "", /record the intro/);
+  await a.run({ op: "choose", index: 0 });
+  assert.equal(
+    q.data.jobs.find((job) => job.id === demo.id)?.time?.text,
+    "record the intro",
+  );
+});
+test("an unclear reminder change lists choices instead of guessing", async () => {
+  const { q } = setup();
+  const a = new Assistant(q);
+  q.put("", schedule("Remind me tomorrow at 10 AM to finish the demo video"));
+  q.put("", schedule("Remind me tomorrow at 11 AM to call Sam"));
+  const wrong = await quickNote(
+    a,
+    "Move the reminder for cooking to tomorrow at 2 PM",
+  );
+  assert.match(wrong.message, /couldn’t find/i);
+  const ambiguous = await quickNote(a, "Move the reminder to tomorrow at 2 PM");
+  assert.match(ambiguous.card?.message ?? "", /which reminder/i);
+  assert.equal(ambiguous.card?.choices?.length, 3);
+  assert.equal(q.data.history.length, 0);
+});
