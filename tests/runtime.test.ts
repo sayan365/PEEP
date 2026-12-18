@@ -172,6 +172,20 @@ test("uncertain speech cannot auto-save and empty output is rejected", () => {
   assert.throws(() => parseTranscript('{"transcription":[]}'));
 });
 import { explicitNote, saveProblem } from "../src/quick-note";
+test("new spoken shopping notes stay separate despite punctuation", () => {
+  for (const line of [
+    "Remember, to buy a yellow umbrella and a red folder.",
+    "Buy a red folder.",
+    "I need to buy a yellow umbrella.",
+  ])
+    assert.equal(explicitNote(line), true);
+  for (const line of [
+    "Also add a folder",
+    "Remember to add bread to my list",
+    "Buy another notebook too",
+  ])
+    assert.equal(explicitNote(line), false);
+});
 test("explicit voice notes skip model routing but edits and timers do not", () => {
   assert.equal(
     explicitNote("Remember to buy a blue notebook and a green pencil."),

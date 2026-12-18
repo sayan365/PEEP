@@ -82,7 +82,7 @@ export class Assistant {
     this.actions = options.map((o) => o[1]);
     return { message, choices: [...options.map((o) => o[0]), "Cancel"] };
   }
-  async run(r: Request): Promise<Card> {
+  async run(r: Request, quickCapture = false): Promise<Card> {
     if (this.busy) throw new Notice("Still working. Please wait.");
     this.busy = true;
     try {
@@ -134,6 +134,17 @@ export class Assistant {
         })),
       );
       const p = await decide(text, briefing, current, conditions);
+      // A new spoken note sharing a topic is not consent to edit the old one.
+      if (
+        quickCapture &&
+        p.intent === "append" &&
+        !/\b(?:add|append|also|include|update|another|as well|too|same list)\b/i.test(
+          text,
+        )
+      ) {
+        p.intent = "remember";
+        p.target = null;
+      }
       const target = current.find((f) => f.id === p.target);
       const evidence = current.filter((f) => p.evidence.includes(f.id));
       let card: Card;

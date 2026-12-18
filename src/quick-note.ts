@@ -3,12 +3,17 @@ import { Notice } from "./memory";
 import { randomUUID } from "node:crypto";
 
 export function explicitNote(text: string) {
+  const words = text
+    .toLowerCase()
+    .replace(/[.,!:;-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return (
-    /^(?:(?:hey[, ]+)?peep[, ]+)?(?:please )?(?:remember (?:to |that |my |this )|(?:save|take|make) (?:a |this )?note\b)/i.test(
-      text,
+    /^(?:(?:hey )?peep )?(?:please )?(?:remember (?:to |that |my |this )|(?:save|take|make) (?:a |this )?note\b|(?:i (?:need|want|have) to )?(?:buy|pick up|purchase) )/i.test(
+      words,
     ) &&
-    !/\?|\b(?:remind|reminder|meeting|alarm|next time|whenever|instead|actually|forget|cancel|reschedule)\b/i.test(
-      text,
+    !/\?|\b(?:remind|reminder|meeting|alarm|next time|whenever|instead|actually|forget|cancel|reschedule|add|append|update|also|another|replace|change|remove)\b/i.test(
+      words,
     )
   );
 }
@@ -62,7 +67,7 @@ export async function quickNote(
     !bot.q.data.jobs.some((j) => !j.time && j.status === "pending")
   )
     return captureNote(bot, text);
-  const card = await bot.run({ op: "submit", text });
+  const card = await bot.run({ op: "submit", text }, true);
   const choice = card.choices?.[0];
   // A deliberate press authorizes new notes. Edits, deletion and dates still need review.
   if (
