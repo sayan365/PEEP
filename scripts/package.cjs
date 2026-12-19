@@ -53,7 +53,11 @@ if (existsSync(join(folder, ".env")))
 
 const voice = join(app, "whisper");
 mkdirSync(join(voice, "Release"), { recursive: true });
-for (const model of ["ggml-small-q5_1.bin", "ggml-bengaliai-whisper-medium-q5_0.bin"])
+for (const model of [
+  "ggml-base-q5_1.bin",
+  "ggml-small-q5_1.bin",
+  "ggml-bengaliai-whisper-medium-q5_0.bin",
+])
   cpSync(join("whisper", model), join(voice, model));
 for (const file of readdirSync("whisper/Release")) {
   if (file === "whisper-cli.exe" || /^(ggml.*|whisper)\.dll$/i.test(file))

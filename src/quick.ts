@@ -13,7 +13,7 @@ import {
   readingClock,
   readingTime,
 } from "./quick-note";
-import { transcribe } from "./whisper";
+import { VoiceStream } from "./voice-stream";
 export async function setupQuick(
   bot: Assistant,
   blocked: () => boolean,
@@ -47,6 +47,8 @@ export async function setupQuick(
     timeout: NodeJS.Timeout | undefined,
     epoch = 0;
   let worker = launch();
+  let stream: VoiceStream | undefined;
+  let reachedLimit = false;
   let pending: { id: string; rev: number } | undefined;
   function acknowledge(
     event: Electron.IpcMainEvent,
@@ -154,12 +156,14 @@ export async function setupQuick(
     if (bot.actions.length)
       return finish("Review or cancel in " + bot.q.data.shortcut + ".", 6500);
     phase = "starting";
+    reachedLimit = false;
     send(phase);
     worker.stdin.write((bot.q.data.quick ?? 0) + "\n");
     timeout = setTimeout(() => {
+      stream?.cancel();
       worker.stdin.write("cancel\n");
       finish("Try again");
-    }, 35000);
+    }, 95000);
   }
   function connect() {
     worker.stdin.on("error", () => {});
@@ -168,6 +172,7 @@ export async function setupQuick(
     });
     worker.on("exit", () => {
       ready = false;
+      if (phase === "listening") stream?.cancel();
       if (phase === "listening" || phase === "starting")
         finish("Voice unavailable");
     });
@@ -181,16 +186,31 @@ export async function setupQuick(
         box.showInactive();
       }
       if (phase === "idle" || phase === "reply") return;
+      if (line.startsWith("frame ")) {
+        stream?.push(Buffer.from(line.slice(6), "base64"));
+        return;
+      }
+      if (line === "limit") {
+        reachedLimit = true;
+        return;
+      }
       if (line.startsWith("level ")) {
         if (phase === "listening") send("listening", "", Number(line.slice(6)));
         return;
       }
       if (line === "listening" || line === "processing") {
+        if (line === "listening")
+          stream = new VoiceStream(bot.q.data.voiceLanguage ?? "auto");
         phase = line;
         send(phase);
         return;
       }
       clearTimeout(timeout);
+      const capture = stream;
+      if (!line.startsWith("pcm ")) {
+        capture?.cancel();
+        stream = undefined;
+      }
       if (line === "empty" || line === "canceled")
         return finish("Didn’t catch that");
       if (line === "error") return finish("Check microphone access");
@@ -198,10 +218,13 @@ export async function setupQuick(
       const turn = epoch;
       let resultText;
       try {
-        resultText = await transcribe(line.slice(4), bot.q.data.voiceLanguage);
+        if (!capture) throw new Error("Missing capture");
+        resultText = await capture.finish(Buffer.from(line.slice(4), "base64"));
       } catch {
         if (turn === epoch) finish("No clear speech. Try again.");
         return;
+      } finally {
+        if (stream === capture) stream = undefined;
       }
       if (turn !== epoch) return;
       const { text, uncertain } = resultText;
@@ -214,19 +237,23 @@ export async function setupQuick(
         bot.waiting = undefined;
         return hide();
       }
-      if (uncertain || text.length > 1500) {
+      if (uncertain || reachedLimit || text.length > 1500) {
         if (text.length <= 1500) {
           detail(text, {
-            message: "Please check what Peep heard before sending.",
+            message:
+              "Check the full recording before sending. Some words may be missing.",
           });
           return finish(
-            "Speech unclear. Repeat or review in " + bot.q.data.shortcut + ".",
+            (reachedLimit ? "90-second limit." : "Speech unclear.") +
+              " Review in " +
+              bot.q.data.shortcut +
+              ".",
             6500,
           );
         }
         return finish("Recording too long. Try a shorter phrase.", 4500);
       }
-      send("processing", text.slice(0, 90));
+      send("processing");
       try {
         const result = await quickNote(bot, text);
         if (turn !== epoch) return;
@@ -284,6 +311,7 @@ export async function setupQuick(
     },
     register: (key: number) => globalShortcut.register(chord(key), start),
     cancel: () => {
+      stream?.cancel();
       bot.previous = undefined;
       bot.waiting = undefined;
       epoch++;
@@ -291,6 +319,7 @@ export async function setupQuick(
       hide();
     },
     close: () => {
+      stream?.cancel();
       ipcMain.removeListener("quick-shown", acknowledge);
       ipcMain.removeListener("quick-size", measure);
       clearTimeout(timeout);

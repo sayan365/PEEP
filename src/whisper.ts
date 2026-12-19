@@ -56,6 +56,7 @@ export function parseTranscript(output: string) {
 export async function transcribe(
   base64: string,
   language: VoiceLanguage = "auto",
+  signal?: AbortSignal,
 ): Promise<ReturnType<typeof parseTranscript>> {
   const root = join(__dirname, "../whisper");
   const bn = join(root, bengaliModel);
@@ -68,14 +69,26 @@ export async function transcribe(
   );
   const input = wav(Buffer.from(base64, "base64"));
   async function transcribeBengali() {
-    const result = parseTranscript(await whisper(root, bn, "bn", input, true));
+    const result = parseTranscript(
+      await whisper(root, bn, "bn", input, true, signal),
+    );
     return {
       ...result,
       uncertain: result.uncertain || !/\p{Script=Bengali}/u.test(result.text),
     };
   }
   if (language === "bn" && hasBengali) return transcribeBengali();
-  const output = await whisper(root, model, language, input, language === "auto");
+  const fastModel = join(root, "ggml-base-q5_1.bin");
+  const fast =
+    (language === "auto" || language === "en") && existsSync(fastModel);
+  const output = await whisper(
+    root,
+    fast ? fastModel : model,
+    language,
+    input,
+    language === "auto",
+    signal,
+  );
   const detected = JSON.parse(output).result?.language;
   if (
     language === "auto" &&
@@ -83,6 +96,18 @@ export async function transcribe(
     (detected === "bn" || detected === "as")
   )
     return transcribeBengali();
+  if (fast) {
+    try {
+      const result = parseTranscript(output);
+      if (!result.uncertain && (language === "en" || detected === "en"))
+        return result;
+    } catch (error) {
+      if (!(error instanceof Notice)) throw error;
+    }
+    return parseTranscript(
+      await whisper(root, model, language, input, language === "auto", signal),
+    );
+  }
   return parseTranscript(output);
 }
 
@@ -92,6 +117,7 @@ function whisper(
   language: VoiceLanguage,
   input: Buffer,
   noTimestamps = false,
+  signal?: AbortSignal,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const proc = spawn(
@@ -106,16 +132,31 @@ function whisper(
         "-",
         "-np",
         "-ng",
+        ...(model.endsWith("ggml-base-q5_1.bin")
+          ? [
+              "-ac",
+              String(
+                Math.min(
+                  1500,
+                  Math.max(384, Math.ceil(input.length / 640) + 160),
+                ),
+              ),
+              "-bo",
+              "1",
+              "-nf",
+            ]
+          : []),
         ...(noTimestamps ? ["-nt"] : []),
         "-t",
         "5",
         "-bs",
-        "3",
+        model.endsWith("ggml-base-q5_1.bin") ? "1" : "3",
         "-f",
         "-",
       ],
       {
         windowsHide: true,
+        signal,
         timeout: 60000,
         env: { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP },
       },

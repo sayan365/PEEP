@@ -17,6 +17,7 @@ import { cleanNote } from "./notes";
 import { changeQuestion, latestChange } from "./changes";
 import { voiceLanguages } from "./whisper";
 import { normalizeVoiceTime } from "./voice-time";
+import { priceTotal } from "./price-total";
 import {
   reminderOverview,
   reminderEdit,
@@ -142,6 +143,16 @@ export class Assistant {
       if (r.op !== "submit") throw new Notice("Unsupported request.");
       const start = Date.now(),
         text = r.text;
+      const total = priceTotal(text);
+      if (total && !this.q.data.jobs.some((job) => !job.time && active(job))) {
+        this.waiting = undefined;
+        this.previous = {
+          question: text,
+          answer: total,
+          until: start + 120000,
+        };
+        return { message: total };
+      }
       const waiting = this.waiting;
       const previous = this.previous;
       this.previous = undefined;

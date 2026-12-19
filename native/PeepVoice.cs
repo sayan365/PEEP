@@ -67,17 +67,22 @@ class PeepVoice {
             Emit("listening");
             int next=0,quiet=0,voiced=0;
             var timer=System.Diagnostics.Stopwatch.StartNew();
-            while(!cancel && timer.ElapsedMilliseconds<(button?10000:30000) && (button||Held(key))){
+            while(!cancel && timer.ElapsedMilliseconds<(button?10000:90000) && (button||Held(key))){
                 int peak=Drain(h,buffers[next],audio,true);
                 if(peak<0){Thread.Sleep(8);continue;}
                 next=(next+1)%buffers.Length;
                 Emit("level "+Math.Min(100,peak/130));
+                if(!button){
+                    Emit("frame "+Convert.ToBase64String(audio.GetBuffer(),0,(int)audio.Length));
+                    audio.SetLength(0);
+                }
                 if(peak>400){voiced++;quiet=0;}else quiet++;
                 if(button&&voiced>=4&&quiet>25)break;
             }
             Check(waveInReset(h));
             for(int i=0;i<buffers.Length;i++)Drain(h,buffers[(next+i)%buffers.Length],audio,false);
-            return cancel||audio.Length<6400||voiced<2?null:audio.ToArray();
+            if(!button && Held(key) && !cancel) Emit("limit");
+            return cancel||timer.ElapsedMilliseconds<200||voiced<2?null:audio.ToArray();
         } finally {
             waveInReset(h);
             foreach(var ptr in buffers)if(ptr!=IntPtr.Zero){
