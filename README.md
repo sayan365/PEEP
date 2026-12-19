@@ -26,12 +26,12 @@
 
 | | |
 | --- | --- |
-| Video (3 minutes) | Final recording pending. [Walkthrough](docs/demo.md) |
+| Video (3 minutes) | [Watch Peep's Buildathon demo on YouTube](https://youtu.be/mK8rvpSOjzg) · [Try the walkthrough](docs/demo.md) |
 | Live app | Windows desktop app. [Run it locally](#run-it-locally) |
 | Slides (PDF) | [Peep · Team Outflow](docs/slides.pdf) |
 | Problem statement | PS-06 · Open Innovation ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
-Tell Peep “Remember to buy milk, eggs, and potatoes.” Then say “Next time I mention going to the market, remind me to pick up my watch.” After quitting and reopening Peep, ask “I’m heading out for groceries. What do I need?” Peep pulls up the list and brings up the watch while it’s relevant. Say “Add bread to that list,” review the edit, and ask again.
+In the video, I save my Buildathon checklist and ask Peep to remind me to test the demo link in a signed-out browser when I’m ready to submit. I quit Peep, reopen it, and ask what I need to hand in. Peep brings back the checklist and the link check. You can try a shorter version with the [shopping walkthrough](docs/demo.md).
 
 ## The problem
 
@@ -47,14 +47,14 @@ Peep lives in the Windows tray. Hold **Ctrl + Space** to speak, or press **Ctrl 
 
 ## How Geniffy is used
 
-The bit I wanted to get right was the second conversation. When I say “I’m heading out for groceries,” Geniffy brings back what I said about the market. Peep uses that context to bring up the watch without me asking for it. Switch memory off and the local timer still rings. The shopping list and the connection between groceries and the watch are gone.
+The bit I wanted to get right was the second conversation. The video shows Peep matching “ready to hand in” to the reminder I set when I talked about submitting. Peep also shows the Geniffy source behind the checklist. Switching memory off disables that recall. Local timers still ring.
 
 | Step | What happens | Code |
 | --- | --- | --- |
-| Save | Peep saves the shopping note and the condition for the watch reminder. Geniffy learns from both. | [Save logic](src/assistant.ts) |
+| Save | Peep saves the submission checklist and the condition for the link reminder. Geniffy learns from both. | [Save logic](src/assistant.ts) |
 | Return | I quit and reopen Peep. My local profile reconnects to the same Geniffy space. | [Profile and space](src/memory.ts) |
-| Retrieve | A question about groceries starts with a briefing and search. Peep uses the relevant learned facts to answer. | [Recall logic](src/memory.ts) |
-| Continue | Peep shows why the watch reminder appeared. When I add bread, I review the change and Peep updates the saved list. | [Reminder and edit logic](src/assistant.ts) |
+| Retrieve | A question about what to hand in starts with a briefing and search. Peep uses the relevant learned facts to answer. | [Recall logic](src/memory.ts) |
+| Continue | Peep surfaces the link check at submission time. I ask how to check without signing out, and Peep suggests a private window. | [Reminder and follow-up logic](src/assistant.ts) |
 
 - **Spaces.** Each local profile gets its own Geniffy space by default.
 - **Data.** The demo uses fictional notes. You can review, correct, and forget individual saved facts.
@@ -66,7 +66,7 @@ Save a list on one PC, then ask for it on another. Both installs need a key with
 
 ## Impact
 
-In the demo, one question brings up **two things** I need before leaving. I get the grocery list I asked for and the watch errand I might otherwise forget. I can then update the same list and come back to it later.
+I get the checklist I asked for and the link check I might otherwise forget. That gives me a chance to catch a permissions problem before a judge opens the video.
 
 ## How it works
 
@@ -137,7 +137,7 @@ Long speech and language switching can slow down transcription in this prototype
 
 - [x] The walkthrough covers save, return, retrieve, and continue
 - [x] Geniffy is part of the core flow, with code links and developer MCP evidence above
-- [ ] Final three-minute video and slides PDF linked
+- [x] Final three-minute video and slides PDF linked
 - [x] `.env.example` is included and keys stay outside Git
 - [ ] Developer feedback form submitted
 
