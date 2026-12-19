@@ -1,6 +1,60 @@
 # PEEP
 
-Your second memory. A Windows tray companion for the small intentions people lose while switching tasks. Designed for students, families and anyone who wants to remember an errand, a promise or a change of plans. Studio1 Buildathon 2026, Path 1, PS-06 Open Innovation.
+![Studio1 Buildathon 2026](https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg)
+
+PEEP is a Windows tray assistant that captures errands and brings them back when they matter. Save “Pick up my repaired watch next time I go to the market.” Later, ask what you need to buy before heading out. PEEP recalls the shopping list and surfaces the watch reminder.
+
+**Studio1 Buildathon 2026 · Path 1 · PS-06 Open Innovation**
+
+## Demo
+
+The three-minute walkthrough uses a fresh profile, fictional errands, and live Geniffy calls. It shows **save → return → retrieve → continue**. The app learns a shopping note and a contextual reminder, restarts, recalls both, then updates the list. The demo uses typed input so the memory flow is reproducible. [Demo and judging walkthrough](docs/demo.md)
+
+## Problem and user
+
+People capture errands while working and forget to look them up when plans change. Sayan Das built and tested PEEP to handle his shopping lists and reminders from a keyboard shortcut while working at his computer. The demo tests whether PEEP can surface a relevant reminder in a later conversation without the user remembering its exact wording.
+
+## Built on and with Geniffy
+
+The app saves real interactions through the TypeScript SDK and gives each local profile its own Geniffy space. On a later turn, it retrieves a briefing and relevant learned facts before answering. The context reminder depends on those learned facts, and the local queue records whether it has already appeared. [Memory and profile code](src/memory.ts) · [Save, recall and edit code](src/assistant.ts)
+
+Codex used Geniffy MCP during development to save and retrieve project decisions. [MCP verification and Dev workflow](docs/mcp.md)
+
+## Buildathon scope
+
+The Git history records the project build on December 18–19 during the online round. PEEP uses Electron, Whisper.cpp and Geniffy’s SDK as dependencies. Shortcuts, typed memory, context reminders, correction and local timers are demo-ready. Microphone quality and latency vary by language, clip length and hardware. The current build is a Windows prototype.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Input["Keyboard or local speech"] --> App["Electron main process"]
+    App <-->|Save and retrieve| Memory["Geniffy user space"]
+    App -->|Grounded request| Model["Configured language model"]
+    Model --> App
+    Queue["Local reminder queue"] <--> App
+    App --> Overlay["Answer or reminder"]
+```
+
+| Directory | Contents |
+| --- | --- |
+| [`src/`](src/) | App, local queue, speech and Geniffy integration |
+| [`native/`](native/) | Windows microphone helper |
+| [`scripts/`](scripts/) | Build, model setup and Windows packaging |
+| [`tests/`](tests/) | Runtime, Windows UI and live integration checks |
+| [`docs/`](docs/) | Demo walkthrough and MCP evidence |
+
+## Team and submission materials
+
+Sayan Das is the project creator and hands-on tester. The cross-session example and hands-on tests cover the initial use case. Broader adoption and voice latency measurements are pending.
+
+ - [x] Source code, local setup and `.env.example`
+ - [x] Geniffy integration and developer MCP evidence linked above
+ - [x] Four-step [demo walkthrough](docs/demo.md)
+ - [ ] Video and presentation for the final submission
+ - [ ] Organizer submission and [developer feedback form](https://forms.gle/mLqomeCAViCzQPEN7)
+
+See the [official rulebook](https://www.buildathon.studio1hq.com/rulebook#checklist) and [brand kit](https://www.buildathon.studio1hq.com/brand-kit#github).
 
 ## Try it on Windows x64
 
@@ -73,4 +127,8 @@ npm run package:win
 
 Quit other PEEP instances before desktop tests so Windows can register the shortcuts. Smoke launches a separate local test profile and takes about 80 seconds. Proof, live and speech-live use real services with synthetic data and attempt cleanup in fresh spaces. [Proof](tests/proof.ts) relaunches Node before search. [Live](tests/live.ts) exercises the grocery, context and meeting flows. [Desktop](tests/desktop.spec.ts) checks the Windows UI and speech helper. [Demo script and release checklist](docs/demo.md) include the video instructions.
 
-The portable package is unsigned. Keep its folder intact, copy .env.example to .env next to PEEP.exe on your device and enter your own keys, or supply them in the process environment. Never redistribute the configured folder. Build from a clean checkout for release. The original code's public license awaits owner approval. Third-party packages keep their own licenses.
+The portable package is unsigned. Keep its folder intact, copy .env.example to .env next to PEEP.exe on your device and enter your own keys, or supply them in the process environment. Never redistribute the configured folder. Build from a clean checkout for release.
+
+## License
+
+PEEP’s original code is available under the [MIT License](LICENSE). Third-party packages and model weights retain their own licenses.
