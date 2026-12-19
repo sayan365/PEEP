@@ -28,7 +28,7 @@
 | --- | --- |
 | Video (3 minutes) | Final recording pending. [Walkthrough](docs/demo.md) |
 | Live app | Windows desktop app. [Run it locally](#run-it-locally) |
-| Slides (PDF) | Pending |
+| Slides (PDF) | [Peep · Team Outflow](docs/slides.pdf) |
 | Problem statement | PS-06 · Open Innovation ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
 Tell Peep “Remember to buy milk, eggs, and potatoes.” Then say “Next time I mention going to the market, remind me to pick up my watch.” After quitting and reopening Peep, ask “I’m heading out for groceries. What do I need?” Peep pulls up the list and brings up the watch while it’s relevant. Say “Add bread to that list,” review the edit, and ask again.
