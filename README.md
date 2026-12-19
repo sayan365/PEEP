@@ -139,7 +139,7 @@ Long speech and language switching can slow down transcription in this prototype
 - [x] Geniffy is part of the core flow, with code links and developer MCP evidence above
 - [x] Final three-minute video and slides PDF linked
 - [x] `.env.example` is included and keys stay outside Git
-- [ ] Developer feedback form submitted
+- [x] Developer feedback form submitted
 
 [Rulebook and checklist](https://www.buildathon.studio1hq.com/rulebook#checklist) · [Official README template](https://www.buildathon.studio1hq.com/brand-kit#github)
 
