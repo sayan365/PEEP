@@ -615,7 +615,7 @@ function Quick() {
         <i />
       </div>
       <strong>peep</strong>
-      {q.message ? (
+      {q.message && q.state !== "listening" ? (
         <div className={"whisper" + (q.items?.length ? " list-answer" : "")}>
           <div>{q.message}</div>
           {!!q.items?.length && (
@@ -639,6 +639,11 @@ function Quick() {
               }}
             />
           ))}
+        </div>
+      )}
+      {q.state === "listening" && q.message && (
+        <div className="whisper live-transcript" dir="auto">
+          {q.message}
         </div>
       )}
     </div>

@@ -78,12 +78,9 @@ export async function transcribe(
     };
   }
   if (language === "bn" && hasBengali) return transcribeBengali();
-  const fastModel = join(root, "ggml-base-q5_1.bin");
-  const fast =
-    (language === "auto" || language === "en") && existsSync(fastModel);
   const output = await whisper(
     root,
-    fast ? fastModel : model,
+    model,
     language,
     input,
     language === "auto",
@@ -96,18 +93,6 @@ export async function transcribe(
     (detected === "bn" || detected === "as")
   )
     return transcribeBengali();
-  if (fast) {
-    try {
-      const result = parseTranscript(output);
-      if (!result.uncertain && (language === "en" || detected === "en"))
-        return result;
-    } catch (error) {
-      if (!(error instanceof Notice)) throw error;
-    }
-    return parseTranscript(
-      await whisper(root, model, language, input, language === "auto", signal),
-    );
-  }
   return parseTranscript(output);
 }
 
@@ -132,7 +117,7 @@ function whisper(
         "-",
         "-np",
         "-ng",
-        ...(model.endsWith("ggml-base-q5_1.bin")
+        ...(language !== "bn"
           ? [
               "-ac",
               String(
@@ -141,16 +126,13 @@ function whisper(
                   Math.max(384, Math.ceil(input.length / 640) + 160),
                 ),
               ),
-              "-bo",
-              "1",
-              "-nf",
             ]
           : []),
         ...(noTimestamps ? ["-nt"] : []),
         "-t",
         "5",
         "-bs",
-        model.endsWith("ggml-base-q5_1.bin") ? "1" : "3",
+        "3",
         "-f",
         "-",
       ],

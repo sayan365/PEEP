@@ -32,6 +32,7 @@ class PeepVoice {
     [DllImport("winmm.dll")] static extern int waveInClose(IntPtr h);
     static bool Held(int key) { return GetAsyncKeyState(0x11)<0 && GetAsyncKeyState(key==0?0x20:0x6F+key)<0; }
     static volatile bool cancel, busy;
+    static long releasedAt;
     static void Emit(string text) { Console.WriteLine(text); Console.Out.Flush(); }
     static void Check(int code) { if(code!=0)throw new IOException(); }
     static readonly int size=Marshal.SizeOf(typeof(Header));
@@ -79,6 +80,7 @@ class PeepVoice {
                 if(peak>400){voiced++;quiet=0;}else quiet++;
                 if(button&&voiced>=4&&quiet>25)break;
             }
+            releasedAt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Check(waveInReset(h));
             for(int i=0;i<buffers.Length;i++)Drain(h,buffers[(next+i)%buffers.Length],audio,false);
             if(!button && Held(key) && !cancel) Emit("limit");
@@ -94,8 +96,9 @@ class PeepVoice {
     }
     static void Capture(int key) {
         try {
+            releasedAt=0;
             var audio=Record(key);
-            Emit("processing");
+            Emit("processing "+releasedAt);
             Emit(cancel?"canceled":audio==null?"empty":"pcm "+Convert.ToBase64String(audio));
         }catch{Emit("error");}
         finally{busy=false;}

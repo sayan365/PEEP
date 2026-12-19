@@ -1,7 +1,8 @@
 import { BrowserWindow, screen, globalShortcut, ipcMain } from "electron";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { Assistant, Card } from "./assistant";
 
 export const chord = (key: number) => (key ? "Ctrl+F" + key : "Ctrl+Space");
@@ -49,6 +50,23 @@ export async function setupQuick(
   let worker = launch();
   let stream: VoiceStream | undefined;
   let reachedLimit = false;
+  let previewText = "";
+  let currentLevel = 0;
+  const traceRequest = join(dirname(bot.q.file), "next-voice-test.json");
+  const traceResult = join(dirname(bot.q.file), "voice-test-result.json");
+  let trace: { transcript?: string; release?: number } | undefined;
+  function recordTest(answer: string) {
+    if (trace?.release === undefined) return;
+    const result = {
+      transcript: trace.transcript,
+      answer,
+      afterReleaseMs: Date.now() - trace.release,
+    };
+    trace = undefined;
+    try {
+      writeFileSync(traceResult, JSON.stringify(result, null, 2));
+    } catch {}
+  }
   let pending: { id: string; rev: number } | undefined;
   function acknowledge(
     event: Electron.IpcMainEvent,
@@ -134,6 +152,7 @@ export async function setupQuick(
       return;
     }
     phase = "reply";
+    recordTest(message);
     send("reply", message);
     timeout = setTimeout(hide, ms);
   }
@@ -156,6 +175,14 @@ export async function setupQuick(
     if (bot.actions.length)
       return finish("Review or cancel in " + bot.q.data.shortcut + ".", 6500);
     phase = "starting";
+    trace = undefined;
+    try {
+      const request = JSON.parse(readFileSync(traceRequest, "utf8"));
+      unlinkSync(traceRequest);
+      if (request.until > Date.now()) trace = {};
+    } catch {}
+    previewText = "";
+    currentLevel = 0;
     reachedLimit = false;
     send(phase);
     worker.stdin.write((bot.q.data.quick ?? 0) + "\n");
@@ -195,13 +222,23 @@ export async function setupQuick(
         return;
       }
       if (line.startsWith("level ")) {
-        if (phase === "listening") send("listening", "", Number(line.slice(6)));
+        currentLevel = Number(line.slice(6));
+        if (phase === "listening") send("listening", previewText, currentLevel);
         return;
       }
-      if (line === "listening" || line === "processing") {
-        if (line === "listening")
-          stream = new VoiceStream(bot.q.data.voiceLanguage ?? "auto");
-        phase = line;
+      if (line === "listening" || line.startsWith("processing")) {
+        if (line === "listening") {
+          stream = new VoiceStream(
+            bot.q.data.voiceLanguage ?? "auto",
+            undefined,
+            (text) => {
+              if (phase !== "listening") return;
+              previewText = text.slice(-260);
+              send("listening", previewText, currentLevel);
+            },
+          );
+        } else if (trace) trace.release = Number(line.slice(11)) || Date.now();
+        phase = line === "listening" ? line : "processing";
         send(phase);
         return;
       }
@@ -228,6 +265,7 @@ export async function setupQuick(
       }
       if (turn !== epoch) return;
       const { text, uncertain } = resultText;
+      if (trace) trace.transcript = text;
       if (synthetic) {
         finish(text, 5000);
         return;
@@ -270,6 +308,7 @@ export async function setupQuick(
           phase = "reply";
           const alert = result.answer.alerts?.[0];
           pending = alert ? { id: alert.id, rev: alert.rev } : undefined;
+          recordTest(result.answer.message);
           box.webContents.send("quick", {
             state: "reply",
             level: 0,

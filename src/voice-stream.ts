@@ -19,6 +19,7 @@ export class VoiceStream {
   constructor(
     private language: VoiceLanguage,
     private decode = transcribe,
+    private onTranscript?: (text: string) => void,
   ) {}
 
   push(frame: Buffer) {
@@ -38,8 +39,8 @@ export class VoiceStream {
     }
     if (
       this.voiced &&
-      this.length >= 6 * bytesPerSecond &&
-      this.silence >= bytesPerSecond * 0.32
+      this.length >= 4 * bytesPerSecond &&
+      this.silence >= bytesPerSecond * 0.4
     )
       this.flush(false);
     else if (this.length >= 16 * bytesPerSecond) this.flush(true);
@@ -73,6 +74,7 @@ export class VoiceStream {
           uncertain:
             this.result.uncertain || part.uncertain || (joinOverlap && !merged),
         };
+        this.onTranscript?.(this.result.text);
       })
       .catch(() => {
         this.failed = true;

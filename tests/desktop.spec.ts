@@ -228,6 +228,22 @@ test("quick list is visible without opening the detailed view", async () => {
     await box
       .locator('body[data-quick-ready="true"]')
       .waitFor({ state: "attached" });
+    for (const state of ["listening", "processing"]) {
+      await app.evaluate(({ BrowserWindow }, state) => {
+        const mini = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().includes("#quick"),
+        )!;
+        mini.showInactive();
+        mini.webContents.send("quick", {
+          state,
+          message: state === "listening" ? "The soap costs twenty" : "",
+          level: 40,
+        });
+      }, state);
+      await expect(box.locator(".live-transcript")).toHaveCount(
+        state === "listening" ? 1 : 0,
+      );
+    }
     const items = [
       "blue notebook",
       "green pencil",
@@ -323,7 +339,9 @@ test("reopening the composer clears old answers and keeps the draft", async () =
 });
 
 test("a new alert appears while an earlier alert is still open", async () => {
-  const app = await electron.launch({ args: [".", "--peep-test", "--background"] });
+  const app = await electron.launch({
+    args: [".", "--peep-test", "--background"],
+  });
   try {
     const page = await app.firstWindow();
     const reminder = await reminderWindow(app);
@@ -331,7 +349,10 @@ test("a new alert appears while an earlier alert is still open", async () => {
     const suffix = Date.now();
     const first = "First alert " + suffix;
     const second = "Second alert " + suffix;
-    for (const [label, seconds] of [[first, 4], [second, 6]] as const) {
+    for (const [label, seconds] of [
+      [first, 4],
+      [second, 6],
+    ] as const) {
       const message = page.getByLabel("Message");
       await message.fill(`Remind me in ${seconds} seconds to ${label}`);
       await message.press("Enter");
@@ -339,7 +360,8 @@ test("a new alert appears while an earlier alert is still open", async () => {
       await expect(page.getByText(/Scheduled ·/)).toBeVisible();
     }
     await page.keyboard.press("Escape");
-    const card = (label: string) => reminder.getByRole("alertdialog").filter({ hasText: label });
+    const card = (label: string) =>
+      reminder.getByRole("alertdialog").filter({ hasText: label });
     await expect(card(first)).toBeVisible({ timeout: 8000 });
     await expect(card(second)).toBeVisible({ timeout: 8000 });
     await card(first).getByRole("button", { name: "Snooze 5 min" }).click();

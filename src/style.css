@@ -442,6 +442,13 @@ main {
   font-size: 12px;
   color: #d3cedc;
 }
+.whisper.live-transcript {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+  overflow: hidden;
+  text-align: start;
+}
 .whisper .cue {
   border-top: 1px solid #ffffff30;
   padding-top: 7px;

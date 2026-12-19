@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 function phrase(stream: VoiceStream, seconds = 7) {
   for (let i = 0; i < seconds * 25; i++) stream.push(Buffer.alloc(1280, 9));
-  for (let i = 0; i < 10; i++) stream.push(Buffer.alloc(1280));
+  for (let i = 0; i < 13; i++) stream.push(Buffer.alloc(1280));
 }
 
 test("decoding starts before release and a hold over 30 seconds preserves all three prices", async () => {
@@ -23,16 +23,25 @@ test("decoding starts before release and a hold over 30 seconds preserves all th
     "Can you tell me the total?",
   ];
   let calls = 0;
-  const stream = new VoiceStream("auto", async () => ({
-    text: parts[calls++],
-    uncertain: false,
-  }));
+  const previews: string[] = [];
+  const stream = new VoiceStream(
+    "auto",
+    async () => ({
+      text: parts[calls++],
+      uncertain: false,
+    }),
+    (text) => previews.push(text),
+  );
   phrase(stream);
   await Promise.resolve();
   assert.equal(calls, 1);
   for (let n = 1; n < parts.length; n++) phrase(stream);
   const result = await stream.finish(Buffer.alloc(0));
   assert.equal(result.text, parts.join(" "));
+  assert.deepEqual(
+    previews,
+    parts.map((_, i) => parts.slice(0, i + 1).join(" ")),
+  );
   const bot = new Assistant(
     new Queue(join(mkdtempSync(join(tmpdir(), "peep-prices-")), "queue.json")),
   );
