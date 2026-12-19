@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { VoiceStream } from "../src/voice-stream";
+import { removeRepeatedPhrases, VoiceStream } from "../src/voice-stream";
 import { priceTotal } from "../src/price-total";
 import { Assistant } from "../src/assistant";
 import { Queue } from "../src/runtime";
@@ -85,5 +85,19 @@ test("complex pricing stays in language understanding", () => {
   assert.equal(
     priceTotal("Soap is 20.50, oil is 50.25. What is the total?"),
     "Total 70.75 · 20.50 + 50.25",
+  );
+});
+
+test("duplicate clauses in the microphone transcript are counted once", () => {
+  const prices = "detergent 36 and oil 50 rupees";
+  assert.equal(
+    removeRepeatedPhrases(
+      `Soap for Rs.20. ${prices} ${prices} What's the total?`,
+    ),
+    `Soap for Rs.20. ${prices} What's the total?`,
+  );
+  assert.equal(
+    removeRepeatedPhrases("Soap is 20, detergent is 20, and oil is 50."),
+    "Soap is 20, detergent is 20, and oil is 50.",
   );
 });

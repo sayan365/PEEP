@@ -74,7 +74,7 @@ export class VoiceStream {
           uncertain:
             this.result.uncertain || part.uncertain || (joinOverlap && !merged),
         };
-        this.onTranscript?.(this.result.text);
+        this.onTranscript?.(removeRepeatedPhrases(this.result.text));
       })
       .catch(() => {
         this.failed = true;
@@ -87,7 +87,10 @@ export class VoiceStream {
     await this.decoding;
     if (!this.result.text || this.controller.signal.aborted)
       throw new Error("Empty capture");
-    return { ...this.result, uncertain: this.failed || this.result.uncertain };
+    return {
+      text: removeRepeatedPhrases(this.result.text),
+      uncertain: this.failed || this.result.uncertain,
+    };
   }
 
   cancel() {
@@ -96,14 +99,51 @@ export class VoiceStream {
   }
 }
 
+// Whisper can emit the same clause twice within one segment. Require an
+// exact adjacent match of a full phrase, so repeated single words or prices
+// on different items remain intact.
+export function removeRepeatedPhrases(text: string) {
+  const words = text.split(/\s+/);
+  const normalized = words.map(normalizeWord);
+  for (let i = 0; i < words.length; i++) {
+    for (
+      let size = Math.min(24, Math.floor((words.length - i) / 2));
+      size >= 5;
+      size--
+    ) {
+      const phrase = normalized.slice(i, i + size);
+      if (!phrase.some((word) => /\p{L}/u.test(word))) continue;
+      if (
+        phrase.every(
+          (word, index) => word && word === normalized[i + size + index],
+        )
+      ) {
+        words.splice(i + size, size);
+        normalized.splice(i + size, size);
+        i--;
+        break;
+      }
+    }
+  }
+  return words.join(" ");
+}
+
+function normalizeWord(word: string) {
+  return word
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, "");
+}
+
 function joinSpeech(left: string, right: string) {
-  const words = (s: string) =>
-    s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
   const a = left.split(/\s+/),
     b = right.split(/\s+/);
   for (let n = Math.min(12, a.length, b.length); n > 0; n--) {
-    const prefix = b.slice(0, n).map(words);
-    if (prefix.every((word, i) => word && word === words(a[a.length - n + i])))
+    const prefix = b.slice(0, n).map(normalizeWord);
+    if (
+      prefix.every(
+        (word, i) => word && word === normalizeWord(a[a.length - n + i]),
+      )
+    )
       return [...a, ...b.slice(n)].join(" ");
   }
 }
